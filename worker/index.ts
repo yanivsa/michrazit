@@ -1,9 +1,22 @@
-import { SEED_MUNICIPALITIES, createSeedTenders } from '../src/data/defaults';
-import type { MunicipalityProfile, TenderRecord, TenderWizardData } from '../src/types/tender';
+import {
+  SEED_MUNICIPALITIES,
+  createSeedTenders,
+  normalizeCategory,
+  normalizeMunicipalityProfile,
+  normalizeWizardData,
+} from '../src/data/defaults';
+import { extractDeterministicSuggestions } from '../src/engine/copilot';
+import type {
+  CopilotSuggestionBundle,
+  MunicipalityProfile,
+  TenderRecord,
+  TenderWizardData,
+} from '../src/types/tender';
 
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  GEMINI_API_KEY?: string;
 }
 
 const JSON_HEADERS: HeadersInit = {
@@ -20,6 +33,14 @@ function errorJson(message: string, status = 400): Response {
 }
 
 let schemaInitialized = false;
+
+async function safeAlterAddColumn(db: D1Database, sql: string): Promise<void> {
+  try {
+    await db.prepare(sql).run();
+  } catch {
+    // Column already exists — safe to ignore
+  }
+}
 
 async function ensureDbReady(db: D1Database): Promise<void> {
   if (schemaInitialized) return;
@@ -38,6 +59,10 @@ async function ensureDbReady(db: D1Database): Promise<void> {
         legal_advisor_title TEXT NOT NULL,
         contact_phone TEXT NOT NULL,
         contact_email TEXT NOT NULL,
+        accessibility_email TEXT NOT NULL DEFAULT '',
+        office_hours TEXT NOT NULL DEFAULT '',
+        online_payment_url TEXT NOT NULL DEFAULT '',
+        default_document_fee_nis INTEGER NOT NULL DEFAULT 300,
         website TEXT NOT NULL,
         default_court_city TEXT NOT NULL,
         created_at TEXT NOT NULL,
@@ -45,6 +70,12 @@ async function ensureDbReady(db: D1Database): Promise<void> {
       )`,
     )
     .run();
+
+  // Seamless migrations for existing michrazit-db deployments
+  await safeAlterAddColumn(db, "ALTER TABLE municipalities ADD COLUMN accessibility_email TEXT NOT NULL DEFAULT ''");
+  await safeAlterAddColumn(db, "ALTER TABLE municipalities ADD COLUMN office_hours TEXT NOT NULL DEFAULT ''");
+  await safeAlterAddColumn(db, "ALTER TABLE municipalities ADD COLUMN online_payment_url TEXT NOT NULL DEFAULT ''");
+  await safeAlterAddColumn(db, 'ALTER TABLE municipalities ADD COLUMN default_document_fee_nis INTEGER NOT NULL DEFAULT 300');
 
   await db
     .prepare(
@@ -89,8 +120,9 @@ async function ensureDbReady(db: D1Database): Promise<void> {
           `INSERT OR IGNORE INTO municipalities (
             id, official_name, authority_type, logo_data_url, address, tender_box_location,
             committee_name, department_name, legal_advisor_title, contact_phone,
-            contact_email, website, default_court_city, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            contact_email, accessibility_email, office_hours, online_payment_url,
+            default_document_fee_nis, website, default_court_city, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           m.id,
@@ -104,6 +136,10 @@ async function ensureDbReady(db: D1Database): Promise<void> {
           m.legalAdvisorTitle,
           m.contactPhone,
           m.contactEmail,
+          m.accessibilityEmail,
+          m.officeHours,
+          m.onlinePaymentUrl,
+          m.defaultDocumentFeeNis,
           m.website,
           m.defaultCourtCity,
           now,
@@ -142,14 +178,7 @@ async function ensureDbReady(db: D1Database): Promise<void> {
             id, tender_id, version_number, note, snapshot_json, created_at
           ) VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(
-          `ver-${t.id}-1`,
-          t.id,
-          1,
-          'גרסה ראשונית',
-          JSON.stringify(t.wizardData),
-          t.createdAt,
-        )
+        .bind(`ver-${t.id}-1`, t.id, 1, 'גרסה ראשונית', JSON.stringify(t.wizardData), t.createdAt)
         .run();
     }
   }
@@ -169,6 +198,10 @@ interface MunicipalityRow {
   legal_advisor_title: string;
   contact_phone: string;
   contact_email: string;
+  accessibility_email?: string;
+  office_hours?: string;
+  online_payment_url?: string;
+  default_document_fee_nis?: number;
   website: string;
   default_court_city: string;
   created_at: string;
@@ -176,7 +209,7 @@ interface MunicipalityRow {
 }
 
 function mapMunicipality(row: MunicipalityRow): MunicipalityProfile {
-  return {
+  return normalizeMunicipalityProfile({
     id: row.id,
     officialName: row.official_name,
     authorityType: row.authority_type,
@@ -188,11 +221,15 @@ function mapMunicipality(row: MunicipalityRow): MunicipalityProfile {
     legalAdvisorTitle: row.legal_advisor_title,
     contactPhone: row.contact_phone,
     contactEmail: row.contact_email,
+    accessibilityEmail: row.accessibility_email || undefined,
+    officeHours: row.office_hours || undefined,
+    onlinePaymentUrl: row.online_payment_url || '',
+    defaultDocumentFeeNis: row.default_document_fee_nis ?? 300,
     website: row.website,
     defaultCourtCity: row.default_court_city,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-  };
+  });
 }
 
 interface TenderRow {
@@ -200,7 +237,7 @@ interface TenderRow {
   municipality_id: string;
   tender_number: string;
   title: string;
-  category: TenderRecord['category'];
+  category: string;
   procedure_type: TenderRecord['procedureType'];
   status: TenderRecord['status'];
   current_step: number;
@@ -210,19 +247,79 @@ interface TenderRow {
 }
 
 function mapTender(row: TenderRow): TenderRecord {
+  const normalizedData = normalizeWizardData(
+    JSON.parse(row.wizard_data_json) as Partial<TenderWizardData>,
+  );
   return {
     id: row.id,
     municipalityId: row.municipality_id,
     tenderNumber: row.tender_number,
     title: row.title,
-    category: row.category,
+    category: normalizeCategory(row.category),
     procedureType: row.procedure_type,
     status: row.status,
     currentStep: row.current_step,
-    wizardData: JSON.parse(row.wizard_data_json) as TenderWizardData,
+    wizardData: normalizedData,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+async function runGeminiCopilotIfAvailable(
+  specText: string,
+  apiKey?: string,
+): Promise<CopilotSuggestionBundle> {
+  const fallback = extractDeterministicSuggestions(specText);
+  if (!apiKey) return fallback;
+
+  try {
+    const prompt = `אתה עוזר תכנון מכרזים עירוניים בישראל. קרא את תיאור ההתקשרות והחזר JSON תקני בלבד (ללא markdown) עם הצעות ל:
+- suggestedPurpose (מחרוזת תמציתית)
+- suggestedPricingItems (מערך של 3-4 פריטים עם description ו-unitOrMonthlyVolume)
+- detectedRisks (מערך אזהרות על ניסוחים עמומים או מותגים)
+הקפד לא להציע ביטויים עמומים כמו "3 שנים אחרונות" אלא שנות התחלה מפורשות (החל משנת 2023).
+תיאור המשתמש:\n${specText.slice(0, 2500)}`;
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+        }),
+      },
+    );
+    if (!res.ok) return fallback;
+    const payload = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawJson = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawJson) return fallback;
+    const parsed = JSON.parse(rawJson) as Partial<CopilotSuggestionBundle>;
+    return {
+      ...fallback,
+      source: 'gemini_ai',
+      summaryNote:
+        'הצעות Gemini AI לעיון ואישור המשתמש בלבד — הסעיפים המשפטיים הקבועים נשארים דטרמיניסטיים.',
+      suggestedPurpose: parsed.suggestedPurpose || fallback.suggestedPurpose,
+      suggestedPricingItems:
+        Array.isArray(parsed.suggestedPricingItems) && parsed.suggestedPricingItems.length > 0
+          ? parsed.suggestedPricingItems.map((p, idx) => ({
+              id: `gem-pi-${idx + 1}`,
+              description: String(p.description || ''),
+              unitOrMonthlyVolume: String(p.unitOrMonthlyVolume || 'יחידה'),
+            }))
+          : fallback.suggestedPricingItems,
+      detectedRisks:
+        Array.isArray(parsed.detectedRisks) && parsed.detectedRisks.length > 0
+          ? [...new Set([...fallback.detectedRisks, ...parsed.detectedRisks.map(String)])]
+          : fallback.detectedRisks,
+    };
+  } catch {
+    return fallback;
+  }
 }
 
 export default {
@@ -238,7 +335,24 @@ export default {
       await ensureDbReady(env.DB);
 
       if (pathname === '/api/health' && request.method === 'GET') {
-        return json({ ok: true, service: 'michrazit', db: 'connected', timestamp: new Date().toISOString() });
+        return json({
+          ok: true,
+          service: 'michrazit',
+          version: '2.0',
+          db: 'connected',
+          copilotAiConfigured: Boolean(env.GEMINI_API_KEY),
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      // ---- SUGGESTION-ONLY COPILOT ----
+      if (pathname === '/api/copilot/suggest' && request.method === 'POST') {
+        const body = (await request.json()) as { specText?: string };
+        if (!body.specText || body.specText.trim().length < 15) {
+          return errorJson('יש להדביק תיאור או מפרט ראשוני באורך של לפחות 15 תווים.');
+        }
+        const suggestions = await runGeminiCopilotIfAvailable(body.specText, env.GEMINI_API_KEY);
+        return json({ suggestions });
       }
 
       // ---- MUNICIPALITIES ----
@@ -257,30 +371,20 @@ export default {
         }
         const now = new Date().toISOString();
         const id = `muni-${crypto.randomUUID().slice(0, 8)}`;
-        const record: MunicipalityProfile = {
+        const record = normalizeMunicipalityProfile({
+          ...body,
           id,
-          officialName: body.officialName.trim(),
-          authorityType: body.authorityType ?? 'עירייה',
-          logoDataUrl: body.logoDataUrl,
-          address: body.address?.trim() || 'בניין הרשות המקומית',
-          tenderBoxLocation: body.tenderBoxLocation.trim(),
-          committeeName: body.committeeName?.trim() || 'ועדת המכרזים העירונית',
-          departmentName: body.departmentName?.trim() || 'מחלקת התקשרויות וביטוח',
-          legalAdvisorTitle: body.legalAdvisorTitle?.trim() || 'היועץ המשפטי לרשות',
-          contactPhone: body.contactPhone?.trim() || '03-0000000',
-          contactEmail: body.contactEmail?.trim() || 'tenders@muni.gov.il',
-          website: body.website?.trim() || 'https://www.muni.gov.il',
-          defaultCourtCity: body.defaultCourtCity?.trim() || 'תל אביב',
           createdAt: now,
           updatedAt: now,
-        };
+        });
 
         await env.DB.prepare(
           `INSERT INTO municipalities (
             id, official_name, authority_type, logo_data_url, address, tender_box_location,
             committee_name, department_name, legal_advisor_title, contact_phone,
-            contact_email, website, default_court_city, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            contact_email, accessibility_email, office_hours, online_payment_url,
+            default_document_fee_nis, website, default_court_city, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             record.id,
@@ -294,6 +398,10 @@ export default {
             record.legalAdvisorTitle,
             record.contactPhone,
             record.contactEmail,
+            record.accessibilityEmail,
+            record.officeHours,
+            record.onlinePaymentUrl,
+            record.defaultDocumentFeeNis,
             record.website,
             record.defaultCourtCity,
             now,
@@ -325,7 +433,8 @@ export default {
             official_name = ?, authority_type = ?, logo_data_url = ?, address = ?,
             tender_box_location = ?, committee_name = ?, department_name = ?,
             legal_advisor_title = ?, contact_phone = ?, contact_email = ?,
-            website = ?, default_court_city = ?, updated_at = ?
+            accessibility_email = ?, office_hours = ?, online_payment_url = ?,
+            default_document_fee_nis = ?, website = ?, default_court_city = ?, updated_at = ?
            WHERE id = ?`,
         )
           .bind(
@@ -339,6 +448,10 @@ export default {
             body.legalAdvisorTitle?.trim() ?? existing.legal_advisor_title,
             body.contactPhone?.trim() ?? existing.contact_phone,
             body.contactEmail?.trim() ?? existing.contact_email,
+            body.accessibilityEmail?.trim() ?? existing.accessibility_email ?? '',
+            body.officeHours?.trim() ?? existing.office_hours ?? '',
+            body.onlinePaymentUrl?.trim() ?? existing.online_payment_url ?? '',
+            body.defaultDocumentFeeNis ?? existing.default_document_fee_nis ?? 300,
             body.website?.trim() ?? existing.website,
             body.defaultCourtCity?.trim() ?? existing.default_court_city,
             now,
@@ -355,9 +468,7 @@ export default {
       // ---- TENDERS ----
       if (pathname === '/api/tenders' && request.method === 'GET') {
         const municipalityId = url.searchParams.get('municipalityId');
-        if (!municipalityId) {
-          return errorJson('חובה לציין municipalityId (בידוד רשויות)');
-        }
+        if (!municipalityId) return errorJson('חובה לציין municipalityId (בידוד רשויות)');
         const res = await env.DB.prepare(
           'SELECT * FROM tenders WHERE municipality_id = ? ORDER BY updated_at DESC',
         )
@@ -373,12 +484,10 @@ export default {
           status?: TenderRecord['status'];
           currentStep?: number;
         };
-        if (!body.municipalityId || !body.wizardData) {
-          return errorJson('נתוני מכרז חסרים');
-        }
+        if (!body.municipalityId || !body.wizardData) return errorJson('נתוני מכרז חסרים');
         const now = new Date().toISOString();
         const id = `tender-${crypto.randomUUID().slice(0, 10)}`;
-        const wd = body.wizardData;
+        const wd = normalizeWizardData(body.wizardData);
 
         await env.DB.prepare(
           `INSERT INTO tenders (
@@ -427,9 +536,7 @@ export default {
           return errorJson('אין הרשאה למכרז של רשות אחרת', 403);
         }
 
-        if (request.method === 'GET') {
-          return json({ tender: mapTender(existing) });
-        }
+        if (request.method === 'GET') return json({ tender: mapTender(existing) });
 
         if (request.method === 'PUT') {
           const body = (await request.json()) as {
@@ -443,7 +550,9 @@ export default {
             return errorJson('אין הרשאה לערוך מכרז של רשות אחרת', 403);
           }
 
-          const wd = body.wizardData ?? (JSON.parse(existing.wizard_data_json) as TenderWizardData);
+          const wd = normalizeWizardData(
+            body.wizardData ?? (JSON.parse(existing.wizard_data_json) as TenderWizardData),
+          );
           const now = new Date().toISOString();
 
           await env.DB.prepare(
@@ -503,7 +612,7 @@ export default {
 
         const now = new Date().toISOString();
         const newId = `tender-${crypto.randomUUID().slice(0, 10)}`;
-        const wd = JSON.parse(existing.wizard_data_json) as TenderWizardData;
+        const wd = normalizeWizardData(JSON.parse(existing.wizard_data_json) as TenderWizardData);
         wd.general.tenderNumber = `${wd.general.tenderNumber}-עותק`;
         wd.general.title = `${wd.general.title} (עותק)`;
 
@@ -554,7 +663,7 @@ export default {
             tenderId: v.tender_id,
             versionNumber: v.version_number,
             note: v.note,
-            snapshot: JSON.parse(v.snapshot_json) as TenderWizardData,
+            snapshot: normalizeWizardData(JSON.parse(v.snapshot_json) as TenderWizardData),
             createdAt: v.created_at,
           })),
         });

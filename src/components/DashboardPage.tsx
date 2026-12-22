@@ -52,7 +52,7 @@ export function DashboardPage({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TenderStatus>('ALL');
   const [showNewModal, setShowNewModal] = useState(false);
-  const [newCategory, setNewCategory] = useState<TenderCategory>('SERVICES');
+  const [newCategory, setNewCategory] = useState<TenderCategory>('SERVICES_MAINTENANCE');
   const [newNumber, setNewNumber] = useState(() => `${Math.floor(20 + Math.random() * 70)}/2026`);
   const [creating, setCreating] = useState(false);
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -348,7 +348,7 @@ export function DashboardPage({
               <div>
                 <label className="mb-2 block text-xs font-bold text-slate-700">קטגוריית מכרז</label>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {(['SERVICES', 'WORKS', 'GOODS', 'FRAMEWORK'] as TenderCategory[]).map((cat) => (
+                  {(Object.keys(CATEGORY_LABELS) as TenderCategory[]).map((cat) => (
                     <button
                       key={cat}
                       type="button"

@@ -26,6 +26,10 @@ const BLANK_NEW_MUNI: Omit<MunicipalityProfile, 'id' | 'createdAt' | 'updatedAt'
   legalAdvisorTitle: 'היועץ המשפטי לרשות',
   contactPhone: '',
   contactEmail: '',
+  accessibilityEmail: '',
+  officeHours: 'ימים א׳, ב׳, ג׳, ה׳ בין השעות 08:30–12:30',
+  onlinePaymentUrl: '',
+  defaultDocumentFeeNis: 300,
   website: '',
   defaultCourtCity: '',
 };
@@ -47,6 +51,10 @@ export function MunicipalityProfilePage({
     legalAdvisorTitle: municipality.legalAdvisorTitle,
     contactPhone: municipality.contactPhone,
     contactEmail: municipality.contactEmail,
+    accessibilityEmail: municipality.accessibilityEmail,
+    officeHours: municipality.officeHours,
+    onlinePaymentUrl: municipality.onlinePaymentUrl,
+    defaultDocumentFeeNis: municipality.defaultDocumentFeeNis,
     website: municipality.website,
     defaultCourtCity: municipality.defaultCourtCity,
   });
@@ -67,6 +75,10 @@ export function MunicipalityProfilePage({
         legalAdvisorTitle: municipality.legalAdvisorTitle,
         contactPhone: municipality.contactPhone,
         contactEmail: municipality.contactEmail,
+        accessibilityEmail: municipality.accessibilityEmail,
+        officeHours: municipality.officeHours,
+        onlinePaymentUrl: municipality.onlinePaymentUrl,
+        defaultDocumentFeeNis: municipality.defaultDocumentFeeNis,
         website: municipality.website,
         defaultCourtCity: municipality.defaultCourtCity,
       });
@@ -376,6 +388,65 @@ export function MunicipalityProfilePage({
               value={form.contactPhone}
               onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="muni-accessibility-email" className="mb-1 block text-xs font-bold text-slate-700">
+              דוא״ל פניות נגישות
+            </label>
+            <input
+              id="muni-accessibility-email"
+              type="email"
+              dir="ltr"
+              placeholder="negishut@muni.gov.il"
+              value={form.accessibilityEmail}
+              onChange={(e) => setForm({ ...form, accessibilityEmail: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="muni-office-hours" className="mb-1 block text-xs font-bold text-slate-700">
+              שעות קבלת קהל במחלקה
+            </label>
+            <input
+              id="muni-office-hours"
+              type="text"
+              placeholder="ימים א׳, ב׳, ג׳, ה׳ בין השעות 08:30–12:30"
+              value={form.officeHours}
+              onChange={(e) => setForm({ ...form, officeHours: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="muni-payment-url" className="mb-1 block text-xs font-bold text-slate-700">
+              קישור לתשלום מקוון (רכישת מסמכי מכרז)
+            </label>
+            <input
+              id="muni-payment-url"
+              type="url"
+              dir="ltr"
+              placeholder="https://payments.muni.gov.il/tenders"
+              value={form.onlinePaymentUrl}
+              onChange={(e) => setForm({ ...form, onlinePaymentUrl: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="muni-default-fee" className="mb-1 block text-xs font-bold text-slate-700">
+              עלות רכישת מסמכים ברירת מחדל (ש״ח)
+            </label>
+            <input
+              id="muni-default-fee"
+              type="number"
+              min={0}
+              step={50}
+              value={form.defaultDocumentFeeNis}
+              onChange={(e) => setForm({ ...form, defaultDocumentFeeNis: Number(e.target.value) || 0 })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
             />
           </div>
 

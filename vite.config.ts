@@ -19,7 +19,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          docx: ['docx'],
+          docx: ['docx', 'jszip'],
+          xlsx: ['xlsx'],
           react: ['react', 'react-dom'],
         },
       },

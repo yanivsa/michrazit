@@ -16,15 +16,31 @@ export interface MunicipalityProfile {
   legalAdvisorTitle: string;
   contactPhone: string;
   contactEmail: string;
+  accessibilityEmail: string;
+  officeHours: string;
+  onlinePaymentUrl: string;
+  defaultDocumentFeeNis: number;
   website: string;
   defaultCourtCity: string;
   createdAt?: string;
   updatedAt?: string;
 }
 
-export type TenderCategory = 'SERVICES' | 'WORKS' | 'GOODS' | 'FRAMEWORK';
+export type ProcurementType = 'PUBLIC_TENDER' | 'RFQ' | 'CALL_FOR_PROPOSALS';
+
+export type TenderCategory =
+  | 'SERVICES_MAINTENANCE'
+  | 'CONSULTING'
+  | 'INFRASTRUCTURE_WORKS'
+  | 'EDUCATION_WELFARE_EVENTS'
+  | 'SUPPLY_EQUIPMENT'
+  | 'ASSETS_LEASING';
+
 export type ProcedureType = 'ONE_STAGE' | 'TWO_STAGE' | 'FRAMEWORK';
 export type TenderStatus = 'DRAFT' | 'LEGAL_REVIEW' | 'READY';
+
+export type WinnerMode = 'SINGLE' | 'DISCRETIONARY_SPLIT' | 'FIXED_SPLIT';
+export type FrameworkAllocationMethod = 'MINI_TENDER' | 'RANKING_ORDER' | 'ROTATION' | 'GEOGRAPHIC';
 
 export type ThresholdConditionKind =
   | 'EXPERIENCE'
@@ -60,13 +76,25 @@ export interface EvaluationCriterion {
   measurementMethod: string;
 }
 
+export interface PricingLineItem {
+  id: string;
+  description: string;
+  unitOrMonthlyVolume: string;
+  notes?: string;
+}
+
 export interface TenderWizardData {
   general: {
+    procurementType: ProcurementType;
     tenderNumber: string;
     title: string;
     category: TenderCategory;
     procedureType: ProcedureType;
     purposeDescription: string;
+    isFramework: boolean;
+    frameworkAllocationMethod: FrameworkAllocationMethod;
+    winnerMode: WinnerMode;
+    winnerCount: number;
     contractMonths: number;
     optionPeriodsCount: number;
     optionPeriodMonths: number;
@@ -75,10 +103,17 @@ export interface TenderWizardData {
     allowJointVenture: boolean;
   };
   thresholds: {
+    corporationsOnly: boolean;
     requirePublicBodiesLaw: boolean;
     requireIsraeliEntity: boolean;
     requireValidBookkeeping: boolean;
     requireDisabilityRepresentation: boolean;
+    requireNoCollusion: boolean;
+    requireNoConflict: boolean;
+    requireNoConvictions: boolean;
+    requireNotInsolvent: boolean;
+    requireLicensedSoftware: boolean;
+    requireNoNegativeExperience: boolean;
     customConditions: ThresholdCondition[];
   };
   criteria: {
@@ -92,6 +127,8 @@ export interface TenderWizardData {
     bidGuaranteeRequired: boolean;
     bidGuaranteeAmountNis: number;
     bidGuaranteeValidUntil: string;
+    bidGuaranteeDigitalAllowed: boolean;
+    pricingItems: PricingLineItem[];
     pricingNotes: string;
   };
   management: {
@@ -100,6 +137,7 @@ export interface TenderWizardData {
     siteVisitDate: string;
     siteVisitLocation: string;
     clarificationsDeadline: string;
+    clarificationsResponseDeadline: string;
     submissionDeadline: string;
     submissionTime: string;
     submissionChannel: 'PHYSICAL_BOX' | 'DIGITAL' | 'HYBRID';
@@ -176,7 +214,7 @@ export interface LinterReport {
   errorCount: number;
   warningCount: number;
   infoCount: number;
-  score: number; // 0..100 readiness score
+  score: number;
   canExportFinal: boolean;
 }
 
@@ -209,12 +247,22 @@ export interface AssembledSection {
   clauses: AssembledClause[];
 }
 
+export interface TemplateChangeEntry {
+  sectionTitle: string;
+  clauseNumber: string;
+  clauseTitle: string;
+  reason: string;
+  dynamicValues: string[];
+}
+
 export interface ExecutiveSummary {
   municipalityName: string;
+  procurementTypeLabel: string;
   tenderNumber: string;
   tenderTitle: string;
   categoryLabel: string;
   procedureLabel: string;
+  winnersSummary: string;
   contractPeriodLabel: string;
   estimatedBudgetFormatted: string;
   keyDates: Array<{ label: string; value: string }>;
@@ -234,6 +282,7 @@ export interface ExecutiveSummary {
 
 export interface AssembledDocument {
   municipality: MunicipalityProfile;
+  procurementTypeLabel: string;
   tenderNumber: string;
   tenderTitle: string;
   categoryLabel: string;
@@ -241,26 +290,60 @@ export interface AssembledDocument {
   sections: AssembledSection[];
   executiveSummary: ExecutiveSummary;
   linterReport: LinterReport;
+  changesFromMaster: TemplateChangeEntry[];
   dynamicClauseCount: number;
   totalClauseCount: number;
+  wizardData: TenderWizardData;
 }
 
+export interface CopilotSuggestionBundle {
+  source: 'gemini_ai' | 'deterministic_extractor';
+  summaryNote: string;
+  suggestedCategory?: TenderCategory;
+  suggestedPurpose?: string;
+  suggestedThresholds: ThresholdCondition[];
+  suggestedCriteria: EvaluationCriterion[];
+  suggestedPricingItems: PricingLineItem[];
+  detectedRisks: string[];
+}
+
+export const PROCUREMENT_TYPE_LABELS: Record<ProcurementType, string> = {
+  PUBLIC_TENDER: 'מכרז פומבי',
+  RFQ: 'פנייה לקבלת הצעות מחיר',
+  CALL_FOR_PROPOSALS: 'קול קורא',
+};
+
 export const CATEGORY_LABELS: Record<TenderCategory, string> = {
-  SERVICES: 'מכרז שירותים',
-  WORKS: 'מכרז עבודות ובינוי',
-  GOODS: 'מכרז רכש וטובין',
-  FRAMEWORK: 'מכרז מסגרת',
+  SERVICES_MAINTENANCE: 'שירותים ותחזוקה',
+  CONSULTING: 'ייעוץ מקצועי',
+  INFRASTRUCTURE_WORKS: 'תשתיות ובינוי',
+  EDUCATION_WELFARE_EVENTS: 'חינוך, רווחה ואירועים',
+  SUPPLY_EQUIPMENT: 'אספקה וציוד',
+  ASSETS_LEASING: 'השכרת / מכירת נכסים',
 };
 
 export const PROCEDURE_LABELS: Record<ProcedureType, string> = {
-  ONE_STAGE: 'מכרז פומבי חד-שלבי',
-  TWO_STAGE: 'מכרז פומבי דו-שלבי (בדיקת איכות לפני פתיחת הצעת מחיר)',
+  ONE_STAGE: 'הליך חד-שלבי',
+  TWO_STAGE: 'הליך דו-שלבי (בדיקת איכות לפני פתיחת הצעת מחיר)',
   FRAMEWORK: 'מכרז מסגרת',
+};
+
+export const WINNER_MODE_LABELS: Record<WinnerMode, string> = {
+  SINGLE: 'זוכה יחיד בלבד',
+  DISCRETIONARY_SPLIT: 'פיצול אפשרי בכפוף לשיקול דעת הרשות',
+  FIXED_SPLIT: 'פיצול מוגדר מראש בין מספר זוכים',
+};
+
+export const FRAMEWORK_ALLOCATION_LABELS: Record<FrameworkAllocationMethod, string> = {
+  MINI_TENDER: 'תיחור משני (מיני-מכרז) בין ספקי המסגרת לכל הזמנה',
+  RANKING_ORDER: 'פנייה לפי דירוג הזוכים (ראשון, ובאי-זמינות לשני)',
+  ROTATION: 'חלוקה בסבב שוויוני מחזורי בין הזוכים',
+  GEOGRAPHIC: 'חלוקה לאזורים גיאוגרפיים / אשכולות עבודה',
 };
 
 export const STATUS_LABELS: Record<TenderStatus, string> = {
   DRAFT: 'טיוטה בעבודה',
-  LEGAL_REVIEW: 'לבדיקת יועמ"ש',
+  LEGAL_REVIEW: 'לבדיקת יועמ״ש',
   READY: 'מוכן לפרסום',
 };
 
@@ -273,8 +356,8 @@ export const PRICING_MODEL_LABELS: Record<TenderWizardData['pricing']['pricingMo
 
 export const INDEXATION_LABELS: Record<TenderWizardData['contract']['indexationType'], string> = {
   NONE: 'ללא הצמדה (מחירים קבועים)',
-  CPI: 'הצמדה למדד המחירים לצרכן (הלמ"ס)',
-  CONSTRUCTION_INDEX: 'הצמדה למדד תשומות הבנייה למגורים (הלמ"ס)',
+  CPI: 'הצמדה למדד המחירים לצרכן (הלמ״ס)',
+  CONSTRUCTION_INDEX: 'הצמדה למדד תשומות הבנייה למגורים (הלמ״ס)',
 };
 
 export const INSURANCE_TIER_LABELS: Record<TenderWizardData['contract']['insuranceTier'], string> = {

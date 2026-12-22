@@ -8,24 +8,33 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  FileArchive,
   FileCheck2,
   FileSpreadsheet,
+  FileText,
+  GitCompare,
   Highlighter,
   History,
   Info,
   Plus,
   Scale,
   ShieldCheck,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
   CATEGORY_LABELS,
+  FRAMEWORK_ALLOCATION_LABELS,
   INDEXATION_LABELS,
   INSURANCE_TIER_LABELS,
   PRICING_MODEL_LABELS,
   PROCEDURE_LABELS,
+  PROCUREMENT_TYPE_LABELS,
+  type CopilotSuggestionBundle,
   type EvaluationCriterion,
+  type FrameworkAllocationMethod,
   type MunicipalityProfile,
+  type ProcurementType,
   type TenderCategory,
   type TenderRecord,
   type TenderStatus,
@@ -33,13 +42,20 @@ import {
   type TenderWizardData,
   type ThresholdCondition,
   type ThresholdConditionKind,
+  type WinnerMode,
 } from '../types/tender';
 import { assembleTenderDocument } from '../engine/assembler';
+import { requestCopilotSuggestions } from '../engine/copilot';
 import {
+  buildBidFormOnlyDocx,
+  buildContractOnlyDocx,
   buildExecutiveSummaryDocx,
   buildLegalReviewDocx,
+  buildTenderBodyOnlyDocx,
   buildTenderDocx,
+  buildTenderSuiteZip,
   downloadDocxBytes,
+  downloadZipBytes,
 } from '../docx/generator';
 import { fetchTenderVersions } from '../api/client';
 
@@ -134,9 +150,15 @@ export function TenderWizard({
   const [step, setStep] = useState<number>(Math.min(Math.max(tender.currentStep || 1, 1), 7));
   const [data, setData] = useState<TenderWizardData>(tender.wizardData);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
-  const [previewTab, setPreviewTab] = useState<'summary' | 'document' | 'versions'>('summary');
+  const [previewTab, setPreviewTab] = useState<'summary' | 'document' | 'changes' | 'versions'>('summary');
   const [versions, setVersions] = useState<TenderVersionRecord[]>([]);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [exportHighlighted, setExportHighlighted] = useState<boolean>(true);
+  const [milestoneBanner, setMilestoneBanner] = useState<number | null>(null);
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [copilotInput, setCopilotInput] = useState('');
+  const [copilotLoading, setCopilotLoading] = useState(false);
+  const [copilotResult, setCopilotResult] = useState<CopilotSuggestionBundle | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
   const lastSavedDataSigRef = useRef<string>(
@@ -397,26 +419,64 @@ export function TenderWizard({
     }));
   }
 
-  async function handleDownload(kind: 'draft' | 'clean' | 'summary' | 'legal') {
+  async function handleDownload(
+    kind: 'zip' | 'draft' | 'clean' | 'tender_only' | 'contract_only' | 'bid_form' | 'summary' | 'legal',
+  ) {
     setDownloading(kind);
     try {
-      const safeNum = (data.general.tenderNumber || 'tender').replace(/[^\w\u0590-\u05ff-]+/g, '-');
-      if (kind === 'draft') {
+      const safeNum = (data.general.tenderNumber || 'tender').replace(/[^\w\u0590-\u05ff-]+/g, '_');
+      const safeTitle = (data.general.title || 'מכרז').replace(/[^\w\u0590-\u05ff-]+/g, '_').slice(0, 28);
+      if (kind === 'zip') {
+        const bytes = await buildTenderSuiteZip(assembled, { highlightChanges: exportHighlighted });
+        downloadZipBytes(
+          bytes,
+          `חבילת_מכרז_${safeNum}_${exportHighlighted ? 'טיוטה_צהובה' : 'נקי_לפרסום'}.zip`,
+        );
+      } else if (kind === 'draft') {
         const bytes = await buildTenderDocx(assembled, { highlightChanges: true });
-        downloadDocxBytes(bytes, `מכרז-${safeNum}-טיוטה-מסומנת-ליועמש.docx`);
+        downloadDocxBytes(bytes, `מכרז-${safeNum}-חוברת-מלאה-מסומנת.docx`);
       } else if (kind === 'clean') {
         const bytes = await buildTenderDocx(assembled, { highlightChanges: false });
-        downloadDocxBytes(bytes, `מכרז-${safeNum}-נוסח-נקי-לפרסום.docx`);
+        downloadDocxBytes(bytes, `מכרז-${safeNum}-חוברת-מלאה-נקייה.docx`);
+      } else if (kind === 'tender_only') {
+        const bytes = await buildTenderBodyOnlyDocx(assembled, { highlightChanges: exportHighlighted });
+        downloadDocxBytes(bytes, `מכרז_${safeNum}_${safeTitle}.docx`);
+      } else if (kind === 'contract_only') {
+        const bytes = await buildContractOnlyDocx(assembled, { highlightChanges: exportHighlighted });
+        downloadDocxBytes(bytes, `חוזה_${safeNum}.docx`);
+      } else if (kind === 'bid_form') {
+        const bytes = await buildBidFormOnlyDocx(assembled, { highlightChanges: exportHighlighted });
+        downloadDocxBytes(bytes, `טופס_ההצעה_${safeNum}.docx`);
       } else if (kind === 'summary') {
         const bytes = await buildExecutiveSummaryDocx(assembled);
-        downloadDocxBytes(bytes, `תמצית-מנהלים-מכרז-${safeNum}.docx`);
+        downloadDocxBytes(bytes, `תמצית_מנהלים_${safeNum}.docx`);
       } else {
         const bytes = await buildLegalReviewDocx(assembled);
-        downloadDocxBytes(bytes, `דוח-בקרה-ליועמש-מכרז-${safeNum}.docx`);
+        downloadDocxBytes(bytes, `דוח_שינויים_מהתבנית_${safeNum}.docx`);
       }
     } finally {
       setDownloading(null);
     }
+  }
+
+  async function handleRunCopilot() {
+    if (copilotInput.trim().length < 15) return;
+    setCopilotLoading(true);
+    try {
+      const bundle = await requestCopilotSuggestions(copilotInput);
+      setCopilotResult(bundle);
+    } finally {
+      setCopilotLoading(false);
+    }
+  }
+
+  function handleNextStep() {
+    if (step === 1 && milestoneBanner !== 2) {
+      setMilestoneBanner(2);
+      return;
+    }
+    setMilestoneBanner(null);
+    setStep((s) => Math.min(7, s + 1));
   }
 
   async function handleSaveSnapshot() {
@@ -583,35 +643,198 @@ export function TenderWizard({
         {/* CENTER CONTENT: Step Form */}
         <section className="space-y-5 lg:col-span-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-            {/* STEP 1: GENERAL */}
-            {step === 1 && (
-              <div className="space-y-5">
-                <div>
-                  <h2 className="text-xl font-black text-slate-900">שלב 1: פרטים כלליים והגדרת המכרז</h2>
-                  <p className="mt-1 text-sm text-slate-600">
-                    הגדירו את זהות המכרז, סוג ההליך, תקופת ההתקשרות והאומדן הפנימי.
-                  </p>
+            {/* MILESTONE TRANSITION SCREEN */}
+            {milestoneBanner === 2 && (
+              <div className="mb-6 space-y-4 rounded-2xl border border-blue-200 bg-gradient-to-l from-blue-50 to-sky-50 p-6 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                  <CheckCircle2 className="h-7 w-7" />
                 </div>
+                <h3 className="text-xl font-black text-slate-900">
+                  עברתם את השלב הראשון בשאלון, ברכות!
+                </h3>
+                <p className="mx-auto max-w-md text-sm text-slate-700">
+                  הגדרות ההליך, כנס המציעים, מתכונת המסגרת ומספר הזוכים נקלטו בהצלחה. עתה נציג
+                  בפניכם שאלות נוספות לגיבוש פרק <strong>תנאי הסף</strong> להתמודדות במכרז.
+                </p>
+                <div className="flex items-center justify-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMilestoneBanner(null)}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    חזור לשלב 1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMilestoneBanner(null);
+                      setStep(2);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-blue-800 cursor-pointer"
+                  >
+                    מוכנים להמשיך לשלב 2 (תנאי הסף)
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 1: GENERAL */}
+            {step === 1 && milestoneBanner === null && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-xl font-black text-slate-900">שלב 1: פרטים כלליים והגדרת ההליך</h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      הגדירו את סוג ההליך, הקטגוריה, כנס המציעים, מכרז מסגרת ומספר הזוכים.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCopilotOpen((o) => !o)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    {copilotOpen ? 'סגור עוזר הצעות AI' : 'עוזר AI (הצעות ממפרט קיים)'}
+                  </button>
+                </div>
+
+                {copilotOpen && (
+                  <div className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4">
+                    <div className="text-xs font-black text-indigo-950">
+                      עוזר הצעות חכם (באישור המשתמש בלבד — נוסח הסעיפים המשפטיים נשאר דטרמיניסטי)
+                    </div>
+                    <textarea
+                      rows={3}
+                      placeholder="הדביקו כאן תיאור קצר או טיוטת מפרט קיימת (למשל: שירותי תחזוקת מזגנים במוסדות חינוך בעיר, תקציב משוער 2 מיליון ש״ח)..."
+                      value={copilotInput}
+                      onChange={(e) => setCopilotInput(e.target.value)}
+                      className="w-full rounded-xl border border-indigo-200 bg-white p-3 text-xs outline-none focus:border-indigo-500"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={copilotLoading || copilotInput.trim().length < 15}
+                        onClick={() => void handleRunCopilot()}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {copilotLoading ? 'מנתח טיוטה...' : 'נתח והצע תנאי סף, אמות מידה וטבלת מחיר'}
+                      </button>
+                      <span className="text-[11px] text-indigo-800">שום דבר לא ישתנה ללא אישור שלך</span>
+                    </div>
+
+                    {copilotResult && (
+                      <div className="space-y-3 rounded-xl border border-indigo-200 bg-white p-3.5 text-xs">
+                        <div className="font-bold text-indigo-900">{copilotResult.summaryNote}</div>
+                        {copilotResult.detectedRisks.length > 0 && (
+                          <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                            <div className="font-extrabold">סיכונים שזוהו בטיוטה שהודבקה:</div>
+                            <ul className="mt-1 space-y-1">
+                              {copilotResult.detectedRisks.map((r, i) => (
+                                <li key={i}>• {r}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {copilotResult.suggestedCategory && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setData((prev) => ({
+                                  ...prev,
+                                  general: {
+                                    ...prev.general,
+                                    category: copilotResult.suggestedCategory!,
+                                    purposeDescription:
+                                      copilotResult.suggestedPurpose || prev.general.purposeDescription,
+                                  },
+                                }))
+                              }
+                              className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              ✓ אשר קטגוריה ({CATEGORY_LABELS[copilotResult.suggestedCategory]})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setData((prev) => ({
+                                ...prev,
+                                thresholds: {
+                                  ...prev.thresholds,
+                                  customConditions: copilotResult.suggestedThresholds,
+                                },
+                              }))
+                            }
+                            className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            ✓ אשר {copilotResult.suggestedThresholds.length} תנאי סף מוצעים
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setData((prev) => ({
+                                ...prev,
+                                criteria: {
+                                  ...prev.criteria,
+                                  awardMethod: 'QUALITY_AND_PRICE',
+                                  items: copilotResult.suggestedCriteria,
+                                },
+                              }))
+                            }
+                            className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            ✓ אשר אמות מידה (100%)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setData((prev) => ({
+                                ...prev,
+                                pricing: {
+                                  ...prev.pricing,
+                                  pricingItems: copilotResult.suggestedPricingItems,
+                                },
+                              }))
+                            }
+                            className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            ✓ אשר {copilotResult.suggestedPricingItems.length} רכיבי הצעת מחיר
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">מספר מכרז *</label>
-                    <input
-                      type="text"
-                      value={data.general.tenderNumber}
+                    <label className="mb-1 block text-xs font-bold text-slate-700">סוג ההליך *</label>
+                    <select
+                      value={data.general.procurementType}
                       onChange={(e) =>
                         setData({
                           ...data,
-                          general: { ...data.general, tenderNumber: e.target.value },
+                          general: {
+                            ...data.general,
+                            procurementType: e.target.value as ProcurementType,
+                          },
                         })
                       }
-                      placeholder="14/2026"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
-                    />
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(PROCUREMENT_TYPE_LABELS) as ProcurementType[]).map((k) => (
+                        <option key={k} value={k}>
+                          {PROCUREMENT_TYPE_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">קטגוריית מכרז</label>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">קטגוריית מכרז (סיווג ב״ש)</label>
                     <select
                       value={data.general.category}
                       onChange={(e) =>
@@ -633,23 +856,24 @@ export function TenderWizard({
                     </select>
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-bold text-slate-700">שם המכרז המלא *</label>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">מספר מכרז *</label>
                     <input
                       type="text"
-                      value={data.general.title}
+                      value={data.general.tenderNumber}
                       onChange={(e) =>
                         setData({
                           ...data,
-                          general: { ...data.general, title: e.target.value },
+                          general: { ...data.general, tenderNumber: e.target.value },
                         })
                       }
+                      placeholder="14/2026"
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-bold text-slate-700">סוג הליך המכרז</label>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">מתכונת תחרות</label>
                     <select
                       value={data.general.procedureType}
                       onChange={(e) =>
@@ -669,6 +893,194 @@ export function TenderWizard({
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">שם המכרז המלא *</label>
+                    <input
+                      type="text"
+                      value={data.general.title}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, title: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  {/* Video Screen 1: סיור קבלנים / כנס מציעים + דגש משפטי */}
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="text-sm font-extrabold text-slate-900">
+                      סיור קבלנים / כנס מציעים — האם אתם מעוניינים לערוך סיור מציעים? *
+                    </div>
+                    <div className="rounded-lg border border-blue-100 bg-blue-50/70 p-2.5 text-[11px] leading-relaxed text-blue-950">
+                      <strong>דגש משפטי ומקצועי:</strong> ככל הניתן מומלץ להימנע מכנס מציעים, שכן
+                      מפגש משותף מקל על העברת מידע וחשש לתיאום מחירים. הצדיקו כנס מציעים רק כשחיוני
+                      להראות בשטח פרטים שקשה לתאר בכתב (למשל קרבה לבית ספר או לתשתית רגישה).
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {[
+                        { v: 'NONE' as const, label: 'לא ייערך כנס מציעים' },
+                        { v: 'OPTIONAL' as const, label: 'ייערך כנס מציעים, אך הנוכחות בו לא תהיה חובה' },
+                        {
+                          v: 'MANDATORY' as const,
+                          label: 'ייערך כנס מציעים, שהנוכחות בו תהיה חובה (תהווה תנאי סף להתמודדות במכרז)',
+                        },
+                      ].map((opt) => (
+                        <label key={opt.v} className="flex items-center gap-2 font-medium text-slate-800 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="step1-site-visit"
+                            checked={data.management.siteVisitMode === opt.v}
+                            onChange={() =>
+                              setData({
+                                ...data,
+                                management: { ...data.management, siteVisitMode: opt.v },
+                              })
+                            }
+                            className="h-4 w-4 accent-blue-700"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Video Screen 2: מכרז מסגרת */}
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="text-sm font-extrabold text-slate-900">האם מדובר במכרז מסגרת? *</div>
+                    <div className="rounded-lg border border-blue-100 bg-blue-50/70 p-2.5 text-[11px] leading-relaxed text-blue-950">
+                      <strong>דגש משפטי ומקצועי:</strong> מכרז מסגרת מיועד לבחירת מספר ספקים כאשר
+                      זהות הספק שממנו יוזמנו השירותים בפועל נקבעת מפעם לפעם לפי מנגנון שוויוני הקבוע מראש.
+                    </div>
+                    <div className="flex flex-wrap gap-4 text-xs">
+                      {[
+                        { v: false, label: 'לא, לא מדובר במכרז מסגרת' },
+                        { v: true, label: 'כן, מדובר במכרז מסגרת' },
+                      ].map((opt) => (
+                        <label key={String(opt.v)} className="flex items-center gap-2 font-medium text-slate-800 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="step1-is-framework"
+                            checked={data.general.isFramework === opt.v}
+                            onChange={() =>
+                              setData({
+                                ...data,
+                                general: {
+                                  ...data.general,
+                                  isFramework: opt.v,
+                                  procedureType: opt.v
+                                    ? 'FRAMEWORK'
+                                    : data.general.procedureType === 'FRAMEWORK'
+                                      ? 'TWO_STAGE'
+                                      : data.general.procedureType,
+                                },
+                              })
+                            }
+                            className="h-4 w-4 accent-blue-700"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                    {data.general.isFramework && (
+                      <div className="pt-2">
+                        <label className="mb-1 block text-xs font-bold text-slate-700">
+                          מנגנון חלוקת העבודה בין ספקי המסגרת:
+                        </label>
+                        <select
+                          value={data.general.frameworkAllocationMethod}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              general: {
+                                ...data.general,
+                                frameworkAllocationMethod: e.target.value as FrameworkAllocationMethod,
+                              },
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold outline-none focus:border-blue-600"
+                        >
+                          {(Object.keys(FRAMEWORK_ALLOCATION_LABELS) as FrameworkAllocationMethod[]).map((k) => (
+                            <option key={k} value={k}>
+                              {FRAMEWORK_ALLOCATION_LABELS[k]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Video Screen 3: מספר הזוכים במכרז */}
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="text-sm font-extrabold text-slate-900">
+                      מספר הזוכים במכרז — האם קיימת אפשרות שיזכה יותר ממציע אחד? *
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {[
+                        { v: 'SINGLE' as WinnerMode, label: 'לא, יזכה במכרז מציע אחד בלבד' },
+                        { v: 'DISCRETIONARY_SPLIT' as WinnerMode, label: 'כן, בכפוף לשיקול דעתו של עורך המכרז' },
+                        { v: 'FIXED_SPLIT' as WinnerMode, label: 'כן, הזכייה במכרז תפוצל בין כמה זוכים' },
+                      ].map((opt) => (
+                        <label key={opt.v} className="flex items-center gap-2 font-medium text-slate-800 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="step1-winner-mode"
+                            checked={data.general.winnerMode === opt.v}
+                            onChange={() =>
+                              setData({
+                                ...data,
+                                general: { ...data.general, winnerMode: opt.v },
+                                management: {
+                                  ...data.management,
+                                  allowSplitAward: opt.v !== 'SINGLE',
+                                },
+                              })
+                            }
+                            className="h-4 w-4 accent-blue-700"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    {data.general.winnerMode === 'FIXED_SPLIT' && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-white p-3">
+                        <span className="text-xs font-bold text-slate-700">מספר הזוכים:</span>
+                        {[2, 3, 4].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() =>
+                              setData({ ...data, general: { ...data.general, winnerCount: n } })
+                            }
+                            className={`rounded-lg px-3 py-1 text-xs font-bold cursor-pointer ${
+                              data.general.winnerCount === n
+                                ? 'bg-blue-700 text-white'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {n} זוכים
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={2}
+                          max={20}
+                          aria-label="מספר זוכים אחר"
+                          value={data.general.winnerCount}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              general: { ...data.general, winnerCount: Number(e.target.value) || 2 },
+                            })
+                          }
+                          className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="sm:col-span-2">
@@ -810,41 +1222,67 @@ export function TenderWizard({
                   </p>
                 </div>
 
-                {/* Mandatory Statutory Toggles */}
-                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-extrabold text-slate-700">תנאי סף מנהליים וסטטוטוריים</div>
-                  {[
-                    {
-                      key: 'requireIsraeliEntity' as const,
-                      label: 'כשירות משפטית — יחיד אזרח ישראל או תאגיד רשום כדין בישראל',
-                    },
-                    {
-                      key: 'requirePublicBodiesLaw' as const,
-                      label: 'אישורים תקפים לפי חוק עסקאות גופים ציבוריים (ניהול ספרים, ניכוי מס, שכר מינימום ועובדים זרים)',
-                    },
-                    {
-                      key: 'requireDisabilityRepresentation' as const,
-                      label: 'עמידה בחובת ייצוג הולם לאנשים עם מוגבלות (סעיף 2ב1 לחוק)',
-                    },
-                  ].map((item) => (
-                    <label
-                      key={item.key}
-                      className="flex items-start gap-2.5 text-xs font-medium text-slate-800 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={data.thresholds[item.key]}
-                        onChange={(e) =>
-                          setData({
-                            ...data,
-                            thresholds: { ...data.thresholds, [item.key]: e.target.checked },
-                          })
-                        }
-                        className="mt-0.5 h-4 w-4 rounded accent-blue-700"
-                      />
-                      <span>{item.label}</span>
-                    </label>
-                  ))}
+                {/* Video Screen 4 (q_25): תנאי סף מנהליים */}
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-sm font-extrabold text-slate-900">
+                    תנאי סף מנהליים — האם לאפשר התמודדות במכרז לתאגידים בלבד? *
+                  </div>
+                  <div className="rounded-lg border border-blue-100 bg-blue-50/70 p-2.5 text-[11px] leading-relaxed text-blue-950">
+                    <strong>דגש משפטי ומקצועי:</strong> כברירת מחדל נכללים במכרז 7 תנאי הסף
+                    המנהליים: (1) חוק עסקאות גופים ציבוריים; (2) היעדר תיאום הצעות; (3) אי-הימצאות
+                    בניגוד עניינים; (4) היעדר הרשעות רלוונטיות; (5) אי-הימצאות בפירוק/חדלות פירעון;
+                    (6) שימוש בתוכנות מורשות; (7) היעדר ניסיון שלילי מתועד.
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {[
+                      { v: true, label: 'כן, מציע במכרז נדרש להיות תאגיד רשום בלבד' },
+                      { v: false, label: 'לא, מציע במכרז יכול להיות גם עוסק מורשה שאינו תאגיד' },
+                    ].map((opt) => (
+                      <label key={String(opt.v)} className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="step2-corp-only"
+                          checked={data.thresholds.corporationsOnly === opt.v}
+                          onChange={() =>
+                            setData({
+                              ...data,
+                              thresholds: { ...data.thresholds, corporationsOnly: opt.v },
+                            })
+                          }
+                          className="h-4 w-4 accent-blue-700"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid gap-1.5 border-t border-slate-200 pt-2.5 sm:grid-cols-2">
+                    {[
+                      { key: 'requirePublicBodiesLaw' as const, label: 'אישורי חוק עסקאות גופים ציבוריים' },
+                      { key: 'requireDisabilityRepresentation' as const, label: 'ייצוג הולם לאנשים עם מוגבלות (2ב1)' },
+                      { key: 'requireNoCollusion' as const, label: 'היעדר תיאום הצעות' },
+                      { key: 'requireNoConflict' as const, label: 'היעדר ניגוד עניינים' },
+                      { key: 'requireNoConvictions' as const, label: 'היעדר הרשעות בעלות זיקה למכרז' },
+                      { key: 'requireNotInsolvent' as const, label: 'אי-הימצאות בפירוק / פשיטת רגל' },
+                      { key: 'requireLicensedSoftware' as const, label: 'שימוש בתוכנות מורשות בלבד' },
+                      { key: 'requireNoNegativeExperience' as const, label: 'היעדר ניסיון שלילי עם הרשות' },
+                    ].map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={data.thresholds[item.key]}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              thresholds: { ...data.thresholds, [item.key]: e.target.checked },
+                            })
+                          }
+                          className="h-3.5 w-3.5 accent-blue-700"
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Custom Professional / Financial Conditions */}
@@ -1311,8 +1749,117 @@ export function TenderWizard({
                             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
                           />
                         </div>
+                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 sm:col-span-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={data.pricing.bidGuaranteeDigitalAllowed}
+                            onChange={(e) =>
+                              setData({
+                                ...data,
+                                pricing: { ...data.pricing, bidGuaranteeDigitalAllowed: e.target.checked },
+                              })
+                            }
+                            className="h-4 w-4 accent-blue-700"
+                          />
+                          <span>אפשר הגשת ערבות בנקאית דיגיטלית תקנית (בנוסף לערבות נייר)</span>
+                        </label>
                       </div>
                     )}
+                  </div>
+
+                  {/* Interactive Pricing Components Table Builder (Video q_30) */}
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-extrabold text-slate-900">
+                          בונה טבלת רכיבי הצעת המחיר (לטופס ההצעה — נספח א׳)
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          עמודת "המחיר המבוקש ליחידה" נוצרת אוטומטית כשדה ריק למילוי ע״י המציע.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setData((prev) => ({
+                            ...prev,
+                            pricing: {
+                              ...prev.pricing,
+                              pricingItems: [
+                                ...prev.pricing.pricingItems,
+                                {
+                                  id: `pi-${Date.now()}`,
+                                  description: '',
+                                  unitOrMonthlyVolume: 'יחידה / חודשי',
+                                },
+                              ],
+                            },
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 ring-1 ring-blue-200 hover:bg-blue-100 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        הוסף רכיב מחיר
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {data.pricing.pricingItems.map((item, idx) => (
+                        <div key={item.id} className="grid items-center gap-2 sm:grid-cols-12">
+                          <span className="text-xs font-extrabold text-slate-500 sm:col-span-1">({idx + 1})</span>
+                          <input
+                            type="text"
+                            placeholder="השירות / העבודה המבוקשת"
+                            value={item.description}
+                            onChange={(e) =>
+                              setData((prev) => ({
+                                ...prev,
+                                pricing: {
+                                  ...prev.pricing,
+                                  pricingItems: prev.pricing.pricingItems.map((x) =>
+                                    x.id === item.id ? { ...x, description: e.target.value } : x,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-7"
+                          />
+                          <input
+                            type="text"
+                            placeholder="היקף / יח׳ מידה"
+                            value={item.unitOrMonthlyVolume}
+                            onChange={(e) =>
+                              setData((prev) => ({
+                                ...prev,
+                                pricing: {
+                                  ...prev.pricing,
+                                  pricingItems: prev.pricing.pricingItems.map((x) =>
+                                    x.id === item.id ? { ...x, unitOrMonthlyVolume: e.target.value } : x,
+                                  ),
+                                },
+                              }))
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setData((prev) => ({
+                                ...prev,
+                                pricing: {
+                                  ...prev.pricing,
+                                  pricingItems: prev.pricing.pricingItems.filter((x) => x.id !== item.id),
+                                },
+                              }))
+                            }
+                            className="flex justify-center text-rose-600 hover:text-rose-800 sm:col-span-1 cursor-pointer"
+                            title="הסר רכיב"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="sm:col-span-2">
@@ -1426,6 +1973,26 @@ export function TenderWizard({
                         setData({
                           ...data,
                           management: { ...data.management, clarificationsDeadline: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      מועד משוער לפרסום מענה להבהרות
+                    </label>
+                    <input
+                      type="date"
+                      value={data.management.clarificationsResponseDeadline}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          management: {
+                            ...data.management,
+                            clarificationsResponseDeadline: e.target.value,
+                          },
                         })
                       }
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
@@ -1893,72 +2460,120 @@ export function TenderWizard({
                   )}
                 </div>
 
-                {/* Download Action Grid */}
+                {/* 5-DOCX Export Suite + ZIP Download Grid */}
                 <div className="space-y-3 rounded-2xl border border-blue-200 bg-gradient-to-l from-blue-50 to-sky-50/60 p-4">
-                  <div className="flex items-center gap-2 text-sm font-black text-slate-900">
-                    <Download className="h-4 w-4 text-blue-700" />
-                    הורדת חבילת מסמכי Word נגישים (.docx)
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-black text-slate-900">
+                      <Download className="h-4 w-4 text-blue-700" />
+                      חבילת ייצוא מונגשת (5 קבצי Word + הורדת ZIP)
+                    </div>
+
+                    <div className="flex items-center gap-1 rounded-xl border border-blue-200 bg-white p-1 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setExportHighlighted(true)}
+                        className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                          exportHighlighted ? 'bg-amber-200 text-slate-900' : 'text-slate-600'
+                        }`}
+                      >
+                        טיוטה מסומנת בצהוב
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!linter.canExportFinal}
+                        onClick={() => setExportHighlighted(false)}
+                        className={`rounded-lg px-2.5 py-1 disabled:opacity-40 cursor-pointer ${
+                          !exportHighlighted ? 'bg-slate-900 text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        נקי לפרסום
+                      </button>
+                    </div>
                   </div>
 
                   {!linter.canExportFinal && (
                     <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
-                      יש {linter.errorCount} שגיאות חוסמות — ניתן להוריד טיוטה לעבודה, אך יש לתקן אותן לפני הורדת העותק הנקי לפרסום.
+                      יש {linter.errorCount} שגיאות חוסמות — ניתן להוריד טיוטה לעבודה, אך יש לתקן אותן לפני מעבר ל״נקי לפרסום״.
                     </div>
                   )}
 
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={downloading !== null}
+                    onClick={() => void handleDownload('zip')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <FileArchive className="h-4 w-4 text-yellow-300" />
+                    {downloading === 'zip'
+                      ? 'אורז 5 קבצי Word מונגשים...'
+                      : `הורדת חבילת ZIP מלאה (5 קבצי Word — ${exportHighlighted ? 'עם סימון צהוב' : 'נקי לפרסום'})`}
+                  </button>
+
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     <button
                       type="button"
                       disabled={downloading !== null}
-                      onClick={() => void handleDownload('draft')}
-                      className="flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                      onClick={() => void handleDownload('tender_only')}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
                     >
-                      <Highlighter className="h-4 w-4 text-yellow-300" />
-                      {downloading === 'draft'
-                        ? 'מפיק קובץ Word...'
-                        : 'חוברת מכרז + חוזה (טיוטה מסומנת בצהוב)'}
+                      <FileText className="h-3.5 w-3.5 text-blue-700" />
+                      1. מסמך המכרז (.docx)
                     </button>
-
                     <button
                       type="button"
-                      disabled={downloading !== null || !linter.canExportFinal}
-                      onClick={() => void handleDownload('clean')}
-                      className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                      disabled={downloading !== null}
+                      onClick={() => void handleDownload('contract_only')}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
                     >
-                      <FileCheck2 className="h-4 w-4 text-emerald-400" />
-                      {downloading === 'clean'
-                        ? 'מפיק קובץ Word...'
-                        : 'עותק נקי לפרסום (ללא סימון צהוב)'}
+                      <FileCheck2 className="h-3.5 w-3.5 text-blue-700" />
+                      2. חוזה ונספחים (.docx)
                     </button>
-
+                    <button
+                      type="button"
+                      disabled={downloading !== null}
+                      onClick={() => void handleDownload('bid_form')}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Highlighter className="h-3.5 w-3.5 text-amber-600" />
+                      3. טופס ההצעה (.docx)
+                    </button>
                     <button
                       type="button"
                       disabled={downloading !== null}
                       onClick={() => void handleDownload('summary')}
-                      className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
                     >
-                      <FileSpreadsheet className="h-4 w-4 text-blue-700" />
-                      {downloading === 'summary' ? 'מפיק...' : 'הורדת תמצית מנהלים (.docx)'}
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+                      4. תמצית מנהלים (.docx)
                     </button>
-
                     <button
                       type="button"
                       disabled={downloading !== null}
                       onClick={() => void handleDownload('legal')}
-                      className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
                     >
-                      <Scale className="h-4 w-4 text-blue-700" />
-                      {downloading === 'legal' ? 'מפיק...' : 'הורדת דוח בקרה ליועמ״ש (.docx)'}
+                      <Scale className="h-3.5 w-3.5 text-indigo-700" />
+                      5. דוח שינויים ליועמ״ש
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloading !== null}
+                      onClick={() => void handleDownload(exportHighlighted ? 'draft' : 'clean')}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5 text-sky-300" />
+                      חוברת מאוחדת (.docx)
                     </button>
                   </div>
                 </div>
 
                 {/* Live Preview Tabs */}
                 <div className="rounded-2xl border border-slate-200 bg-white">
-                  <div className="flex border-b border-slate-200 px-3 pt-2 text-xs font-bold">
+                  <div className="flex flex-wrap border-b border-slate-200 px-3 pt-2 text-xs font-bold">
                     {[
                       { id: 'summary' as const, label: 'תמצית מנהלים', icon: FileSpreadsheet },
                       { id: 'document' as const, label: 'תצוגת המסמך (סימון צהוב)', icon: Eye },
+                      { id: 'changes' as const, label: `שינויים מהתבנית (${assembled.changesFromMaster.length})`, icon: GitCompare },
                       { id: 'versions' as const, label: `גרסאות (${versions.length})`, icon: History },
                     ].map((tab) => {
                       const Icon = tab.icon;
@@ -2069,6 +2684,31 @@ export function TenderWizard({
                       </div>
                     )}
 
+                    {previewTab === 'changes' && (
+                      <div className="space-y-2">
+                        {assembled.changesFromMaster.map((c, idx) => (
+                          <div
+                            key={`${c.clauseNumber}-${idx}`}
+                            className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3"
+                          >
+                            <div className="flex items-center justify-between font-bold text-slate-900">
+                              <span>
+                                {c.clauseNumber} {c.clauseTitle}
+                              </span>
+                              <span className="text-[11px] text-slate-500">{c.sectionTitle}</span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1.5">
+                              {c.dynamicValues.map((val, vIdx) => (
+                                <span key={vIdx} className="highlight-yellow text-[11px] font-semibold">
+                                  {val.slice(0, 90)}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {previewTab === 'versions' && (
                       <div className="space-y-2">
                         {versions.length === 0 ? (
@@ -2121,7 +2761,7 @@ export function TenderWizard({
               {step < 7 ? (
                 <button
                   type="button"
-                  onClick={() => setStep((s) => Math.min(7, s + 1))}
+                  onClick={handleNextStep}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-800 cursor-pointer"
                 >
                   הבא: {STEPS[step].title}
@@ -2130,11 +2770,11 @@ export function TenderWizard({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void handleDownload('draft')}
+                  onClick={() => void handleDownload('zip')}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
                 >
-                  <Download className="h-4 w-4" />
-                  הורדת חוברת Word
+                  <FileArchive className="h-4 w-4" />
+                  הורדת חבילת ZIP (5 קבצי Word)
                 </button>
               )}
             </div>

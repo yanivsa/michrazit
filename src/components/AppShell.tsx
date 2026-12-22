@@ -7,11 +7,12 @@ import {
   LayoutDashboard,
   Scale,
   Settings2,
+  Wrench,
 } from 'lucide-react';
 import type { MunicipalityProfile } from '../types/tender';
 import type { StorageBackendMode } from '../api/client';
 
-export type AppView = 'landing' | 'dashboard' | 'municipality' | 'wizard';
+export type AppView = 'landing' | 'dashboard' | 'municipality' | 'wizard' | 'extras';
 
 interface AppShellProps {
   activeView: AppView;
@@ -68,6 +69,18 @@ export function AppShell({
               >
                 <LayoutDashboard className="h-4 w-4" />
                 לוח מכרזים
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('extras')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition cursor-pointer ${
+                  activeView === 'extras'
+                    ? 'bg-blue-50 text-blue-800'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Wrench className="h-4 w-4" />
+                אשפים משלימים
               </button>
               <button
                 type="button"
@@ -159,6 +172,15 @@ export function AppShell({
             }`}
           >
             לוח מכרזים
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('extras')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+              activeView === 'extras' ? 'bg-blue-100 text-blue-800' : 'text-slate-600'
+            }`}
+          >
+            אשפים משלימים
           </button>
           <button
             type="button"

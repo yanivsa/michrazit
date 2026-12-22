@@ -1,0 +1,1068 @@
+{
+  "corpusSource": "עיריית באר שבע (beer-sheva.muni.il)",
+  "totalMainTendersAnalyzed": 10,
+  "totalComplementaryDocsAnalyzed": 2,
+  "documents": [
+    {
+      "index": 1,
+      "kind": "TENDER",
+      "name": "באר שבע - מכרז 60-2026 שירותי כתיבה עריכה והפקה לחידוני התנך לפרסום.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/באר%20שבע%20-%20מכרז%2060-2026%20שירותי%20כתיבה%20עריכה%20והפקה%20לחידוני%20התנך%20לפרסום.pdf",
+      "fileSizeBytes": 656491,
+      "pages": 47,
+      "charCount": 87729,
+      "matchedProbes": [
+        "cover_invitation",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 5,
+        "nis_amounts": 5,
+        "dates": 4,
+        "percentages": 2,
+        "emails": 2,
+        "phones": 1,
+        "urls": 0,
+        "years": 9
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "60/2026",
+          "12/2026",
+          "10/2026",
+          "11/2026"
+        ],
+        "nis_amounts": [
+          "8,000 ₪",
+          "130,000 ₪",
+          "4,000 ₪",
+          "50,847 ₪"
+        ],
+        "dates": [
+          "22/12/2026",
+          "13/12/2026",
+          "15/11/2026",
+          "30.8.2027"
+        ],
+        "percentages": [
+          "4%",
+          "15%"
+        ],
+        "emails": [
+          "hitkash@br7.org.il",
+          "emrib@br7.org.il"
+        ],
+        "phones": [
+          "08-6463630"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2019",
+          "2017",
+          "2025"
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "kind": "TENDER",
+      "name": "מכרז מס' 65-2026 הזמנה להציע הצעות לרכישת מגרשים 103, 104 ו-114 מתחם אורות.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מס%27%2065-2026%20הזמנה%20להציע%20הצעות%20לרכישת%20מגרשים%20103,%20104%20ו-114%20מתחם%20אורות.pdf",
+      "fileSizeBytes": 968330,
+      "pages": 71,
+      "charCount": 118907,
+      "matchedProbes": [
+        "cover_invitation",
+        "toc",
+        "definitions",
+        "thresholds",
+        "public_bodies_law",
+        "disability_rep",
+        "site_visit",
+        "clarifications",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 1,
+        "nis_amounts": 14,
+        "dates": 7,
+        "percentages": 7,
+        "emails": 1,
+        "phones": 0,
+        "urls": 0,
+        "years": 2
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "65/2026"
+        ],
+        "nis_amounts": [
+          "5,000 ש\"ח",
+          "28,600,000 ₪",
+          "12,000,000 ₪",
+          "4,500 ₪"
+        ],
+        "dates": [
+          "27.8.2026",
+          "6.10.2026",
+          "29.4.2027",
+          "30.11.2026"
+        ],
+        "percentages": [
+          "20%",
+          "30%",
+          "10%",
+          "4%"
+        ],
+        "emails": [
+          "hitkash@br7.org.il"
+        ],
+        "phones": [],
+        "urls": [],
+        "years": [
+          "2026",
+          "2020"
+        ]
+      }
+    },
+    {
+      "index": 3,
+      "kind": "TENDER",
+      "name": "מכרז מס' 64-2026 מתן שירות לבדיקת חשבונות מים וחשמל.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מס%27%2064-2026%20מתן%20שירות%20לבדיקת%20חשבונות%20מים%20וחשמל.pdf",
+      "fileSizeBytes": 1095800,
+      "pages": 78,
+      "charCount": 151901,
+      "matchedProbes": [
+        "cover_invitation",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "site_visit",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 3,
+        "nis_amounts": 13,
+        "dates": 6,
+        "percentages": 5,
+        "emails": 2,
+        "phones": 1,
+        "urls": 0,
+        "years": 7
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "64/2026",
+          "11/2026",
+          "1/2027"
+        ],
+        "nis_amounts": [
+          "10,000,000 ₪",
+          "2,500 ש\"ח",
+          "4,425 ש\"ח",
+          "50,000 ש\"ח"
+        ],
+        "dates": [
+          "22.12.2026",
+          "9.12.2026",
+          "15/11/2026",
+          "30.4.2027"
+        ],
+        "percentages": [
+          "10%",
+          "15%",
+          "20%",
+          "100%"
+        ],
+        "emails": [
+          "hitkash@br7.org.il",
+          "emrib@br7.org.il"
+        ],
+        "phones": [
+          "08-6463804"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2024",
+          "2025",
+          "2023"
+        ]
+      }
+    },
+    {
+      "index": 4,
+      "kind": "TENDER",
+      "name": "מכרז מס 95-2026 השכרת מקלטים עיליים עירוניים לטובת הפעלת חוגים פעילות ספורט ופעילות קהילתית.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מס%2095-2026%20השכרת%20מקלטים%20עיליים%20עירוניים%20לטובת%20הפעלת%20חוגים%20פעילות%20ספורט%20ופעילות%20קהילתית.pdf",
+      "fileSizeBytes": 782351,
+      "pages": 56,
+      "charCount": 102699,
+      "matchedProbes": [
+        "cover_invitation",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "site_visit",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 3,
+        "nis_amounts": 18,
+        "dates": 5,
+        "percentages": 6,
+        "emails": 3,
+        "phones": 1,
+        "urls": 0,
+        "years": 2
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "95/2026",
+          "12/2026",
+          "04/2027"
+        ],
+        "nis_amounts": [
+          "3,000 ₪",
+          "3,000 ש\"ח",
+          "100,000 ₪",
+          "2,500,000 ₪"
+        ],
+        "dates": [
+          "12.01.2027",
+          "3.01.2027",
+          "15/12/2026",
+          "30/04/2027"
+        ],
+        "percentages": [
+          "25%",
+          "15%",
+          "10%",
+          "80%"
+        ],
+        "emails": [
+          "doritk@br7.org.il",
+          "emrib@br7.org.il",
+          "hitkash@br7.org.il"
+        ],
+        "phones": [
+          "08-6463804"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2019"
+        ]
+      }
+    },
+    {
+      "index": 5,
+      "kind": "TENDER",
+      "name": "מכרז 81-2026 אספקת סל מוצרים המכיל כוסות וכפיות חדפ קפה תה וסוכר.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%2081-2026%20אספקת%20סל%20מוצרים%20המכיל%20כוסות%20וכפיות%20חדפ%20קפה%20תה%20וסוכר.pdf",
+      "fileSizeBytes": 718601,
+      "pages": 44,
+      "charCount": 92749,
+      "matchedProbes": [
+        "cover_invitation",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 3,
+        "nis_amounts": 11,
+        "dates": 5,
+        "percentages": 2,
+        "emails": 2,
+        "phones": 1,
+        "urls": 0,
+        "years": 5
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "81/2026",
+          "10/2026",
+          "03/2027"
+        ],
+        "nis_amounts": [
+          "1,200 ₪",
+          "1,000,000 ₪",
+          "30,000 ₪",
+          "60,000 ש\"ח"
+        ],
+        "dates": [
+          "24.11.2026",
+          "16.11.2026",
+          "15/10/2026",
+          "31/03/2027"
+        ],
+        "percentages": [
+          "25%",
+          "15%"
+        ],
+        "emails": [
+          "emrib@br7.org.il",
+          "hitkash@br7.org.il"
+        ],
+        "phones": [
+          "08-6463804"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2023",
+          "2025",
+          "2013"
+        ]
+      }
+    },
+    {
+      "index": 6,
+      "kind": "TENDER",
+      "name": "מכרז מס 80-2026 השכרת מקלטים עיליים עירוניים לטובת הפעלת חוגים - נוסח סופי.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מס%2080-2026%20השכרת%20מקלטים%20עיליים%20עירוניים%20לטובת%20הפעלת%20חוגים%20-%20נוסח%20סופי.pdf",
+      "fileSizeBytes": 784068,
+      "pages": 56,
+      "charCount": 102737,
+      "matchedProbes": [
+        "cover_invitation",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "site_visit",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 4,
+        "nis_amounts": 18,
+        "dates": 5,
+        "percentages": 6,
+        "emails": 3,
+        "phones": 1,
+        "urls": 0,
+        "years": 2
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "80/2026",
+          "10/2026",
+          "03/2027",
+          "11/2026"
+        ],
+        "nis_amounts": [
+          "3,000 ₪",
+          "3,000 ש\"ח",
+          "100,000 ₪",
+          "2,500,000 ₪"
+        ],
+        "dates": [
+          "24.11.2026",
+          "11.11.2026",
+          "15/10/2026",
+          "31/03/2027"
+        ],
+        "percentages": [
+          "25%",
+          "15%",
+          "10%",
+          "80%"
+        ],
+        "emails": [
+          "doritk@br7.org.il",
+          "emrib@br7.org.il",
+          "hitkash@br7.org.il"
+        ],
+        "phones": [
+          "08-6463804"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2019"
+        ]
+      }
+    },
+    {
+      "index": 7,
+      "kind": "TENDER",
+      "name": "מכרז מס' 79-2026 הסעות חינוך השלמה פרסום.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מס%27%2079-2026%20הסעות%20חינוך%20השלמה%20פרסום.pdf",
+      "fileSizeBytes": 888170,
+      "pages": 53,
+      "charCount": 103791,
+      "matchedProbes": [
+        "cover_invitation",
+        "thresholds",
+        "public_bodies_law",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 1,
+        "nis_amounts": 11,
+        "dates": 7,
+        "percentages": 4,
+        "emails": 1,
+        "phones": 3,
+        "urls": 0,
+        "years": 6
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "79/2026"
+        ],
+        "nis_amounts": [
+          "5,000 ₪",
+          "100,000 ש\"ח",
+          "2,500 ₪",
+          "1,000 ש\"ח"
+        ],
+        "dates": [
+          "15.11.2026",
+          "24.11.2026",
+          "20.6.2027",
+          "31.7.2027"
+        ],
+        "percentages": [
+          "50%",
+          "25%",
+          "5%",
+          "10%"
+        ],
+        "emails": [
+          "hitkash@br7.org.il"
+        ],
+        "phones": [
+          "08-6463604",
+          "08-6463630",
+          "08-6463814"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2015",
+          "2012",
+          "2016"
+        ]
+      }
+    },
+    {
+      "index": 8,
+      "kind": "TENDER",
+      "name": "מכרז מס' 61-2026 להפעלת מרכז ייעוץ לבני נוער בנושאי התבגרות זוגיות אהבה זהות מינית אמצעי מניעת הריון ומחלות מין - נוסח סופי.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מס%27%2061-2026%20להפעלת%20מרכז%20ייעוץ%20לבני%20נוער%20בנושאי%20התבגרות%20זוגיות%20אהבה%20זהות%20מינית%20אמצעי%20מניעת%20הריון%20ומחלות%20מין%20-%20נוסח%20סופי.pdf",
+      "fileSizeBytes": 790461,
+      "pages": 54,
+      "charCount": 126281,
+      "matchedProbes": [
+        "cover_invitation",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 2,
+        "nis_amounts": 6,
+        "dates": 4,
+        "percentages": 4,
+        "emails": 2,
+        "phones": 1,
+        "urls": 0,
+        "years": 6
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "61/2026",
+          "10/2026"
+        ],
+        "nis_amounts": [
+          "2,250 ₪",
+          "90,000 ₪",
+          "9,000 ש\"ח",
+          "2,000,000 ₪"
+        ],
+        "dates": [
+          "24.11.2026",
+          "11.11.2026",
+          "15/10/2026",
+          "30.4.2027"
+        ],
+        "percentages": [
+          "100%",
+          "50%",
+          "25%",
+          "7%"
+        ],
+        "emails": [
+          "emrib@br7.org.il",
+          "hitkash@br7.org.il"
+        ],
+        "phones": [
+          "08-6463804"
+        ],
+        "urls": [],
+        "years": [
+          "2026",
+          "2015",
+          "2025",
+          "2020"
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "kind": "TENDER",
+      "name": "מכרז מספר 220.2026.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/מכרז%20מספר%20220.2026.pdf",
+      "fileSizeBytes": 1580625,
+      "pages": 74,
+      "charCount": 132020,
+      "matchedProbes": [
+        "cover_invitation",
+        "toc",
+        "definitions",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "clarifications",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "insurance",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 4,
+        "nis_amounts": 7,
+        "dates": 5,
+        "percentages": 10,
+        "emails": 1,
+        "phones": 1,
+        "urls": 3,
+        "years": 7
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "220/2026",
+          "11/2026",
+          "12/2026",
+          "3/2027"
+        ],
+        "nis_amounts": [
+          "2,000 ₪",
+          "50,000 ₪",
+          "15,000,000 ₪",
+          "1,000,000 ₪"
+        ],
+        "dates": [
+          "4/11/2026",
+          "12/11/2026",
+          "15/12/2026",
+          "24/11/2026"
+        ],
+        "percentages": [
+          "3%",
+          "7%",
+          "30%",
+          "50%"
+        ],
+        "emails": [
+          "michraz@br7.org.il"
+        ],
+        "phones": [
+          "08-6464963"
+        ],
+        "urls": [
+          "https://www.beer",
+          "https://www.calcalit7.co.il/blank.",
+          "https://www.calcalit7.co.il/blank-11"
+        ],
+        "years": [
+          "2026",
+          "2019",
+          "2022",
+          "2023"
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "kind": "TENDER",
+      "name": "5.11 מכרז מס' 57-2026 הסעות עבור מטופלי אגף רווחה עדכני סופי.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/5.11%20מכרז%20מס%27%2057-2026%20הסעות%20עבור%20מטופלי%20אגף%20רווחה%20עדכני%20סופי.pdf",
+      "fileSizeBytes": 751659,
+      "pages": 57,
+      "charCount": 121347,
+      "matchedProbes": [
+        "cover_invitation",
+        "thresholds",
+        "single_entity_no_jv",
+        "public_bodies_law",
+        "disability_rep",
+        "site_visit",
+        "clarifications",
+        "criteria_weights",
+        "bid_guarantee",
+        "doc_fee_online",
+        "tender_box",
+        "committee_powers",
+        "bid_form",
+        "declarations",
+        "contract",
+        "technical_spec",
+        "performance_guarantee",
+        "confidentiality_privacy",
+        "accessibility_contact",
+        "jurisdiction"
+      ],
+      "dynamicCounts": {
+        "tender_number": 4,
+        "nis_amounts": 11,
+        "dates": 6,
+        "percentages": 7,
+        "emails": 3,
+        "phones": 0,
+        "urls": 0,
+        "years": 6
+      },
+      "dynamicSamples": {
+        "tender_number": [
+          "11/2026",
+          "57/2026",
+          "10/2026",
+          "6/2027"
+        ],
+        "nis_amounts": [
+          "4,000 ₪",
+          "5,260,000 ₪",
+          "600,000 ₪",
+          "2,000,000 ₪"
+        ],
+        "dates": [
+          "05/11/2026",
+          "10.11.2026",
+          "4.11.2026",
+          "30/6/2027"
+        ],
+        "percentages": [
+          "75%",
+          "5%",
+          "50%",
+          "25%"
+        ],
+        "emails": [
+          "doritk@br7.org.il",
+          "emrib@br7.org.il",
+          "hitkash@br7.org.il"
+        ],
+        "phones": [],
+        "urls": [],
+        "years": [
+          "2026",
+          "2013",
+          "2016",
+          "2017"
+        ]
+      }
+    },
+    {
+      "index": 11,
+      "kind": "CLARIFICATION",
+      "name": "פרוטוקול הבהרות מס' 1 מכרז 60-26.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/פרוטוקול%20הבהרות%20מס%27%201%20מכרז%2060-26.pdf",
+      "fileSizeBytes": 154858,
+      "pages": 1,
+      "charCount": 1684,
+      "matchedProbes": [
+        "cover_invitation",
+        "clarifications",
+        "bid_guarantee",
+        "tender_box",
+        "contract",
+        "technical_spec"
+      ],
+      "dynamicCounts": {
+        "tender_number": 0,
+        "nis_amounts": 0,
+        "dates": 0,
+        "percentages": 0,
+        "emails": 0,
+        "phones": 0,
+        "urls": 0,
+        "years": 1
+      },
+      "dynamicSamples": {
+        "tender_number": [],
+        "nis_amounts": [],
+        "dates": [],
+        "percentages": [],
+        "emails": [],
+        "phones": [],
+        "urls": [],
+        "years": [
+          "2026"
+        ]
+      }
+    },
+    {
+      "index": 12,
+      "kind": "SINGLE_SUPPLIER",
+      "name": "ספק יחיד 93-2026 תעצומות.pdf",
+      "url": "https://www.beer-sheva.muni.il/City/FreeInfo/DocLib2/ספק%20יחיד%2093-2026%20תעצומות.pdf",
+      "fileSizeBytes": 155544,
+      "pages": 1,
+      "charCount": 882,
+      "matchedProbes": [
+        "cover_invitation",
+        "tender_box",
+        "accessibility_contact"
+      ],
+      "dynamicCounts": {
+        "tender_number": 0,
+        "nis_amounts": 0,
+        "dates": 1,
+        "percentages": 0,
+        "emails": 1,
+        "phones": 0,
+        "urls": 0,
+        "years": 1
+      },
+      "dynamicSamples": {
+        "tender_number": [],
+        "nis_amounts": [],
+        "dates": [
+          "22.12.2026"
+        ],
+        "percentages": [],
+        "emails": [
+          "hitkash@br7.org.il"
+        ],
+        "phones": [],
+        "urls": [],
+        "years": [
+          "2026"
+        ]
+      }
+    }
+  ],
+  "structuralMatrix": [
+    {
+      "key": "cover_invitation",
+      "label": "הזמנה להציע הצעות / שער מכרז",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "toc",
+      "label": "תוכן עניינים",
+      "presentIn": 2,
+      "total": 10,
+      "ratioPct": 20,
+      "classification": "ספציפי לקטגוריה (Category-Specific)"
+    },
+    {
+      "key": "definitions",
+      "label": "פרק הגדרות ופרשנות",
+      "presentIn": 8,
+      "total": 10,
+      "ratioPct": 80,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "thresholds",
+      "label": "תנאים מוקדמים להשתתפות (תנאי סף)",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "single_entity_no_jv",
+      "label": "ישות משפטית אחת / איסור מיזם משותף",
+      "presentIn": 8,
+      "total": 10,
+      "ratioPct": 80,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "public_bodies_law",
+      "label": "חוק עסקאות גופים ציבוריים",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "disability_rep",
+      "label": "ייצוג הולם לאנשים עם מוגבלות (סעיף 2ב1)",
+      "presentIn": 9,
+      "total": 10,
+      "ratioPct": 90,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "site_visit",
+      "label": "כנס מציעים / סיור קבלנים",
+      "presentIn": 5,
+      "total": 10,
+      "ratioPct": 50,
+      "classification": "מודול מותנה (Conditional Clause)"
+    },
+    {
+      "key": "clarifications",
+      "label": "שאלות הבהרה ופרוטוקול הבהרות",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "criteria_weights",
+      "label": "אמות מידה להכרעה / ניקוד איכות ומחיר",
+      "presentIn": 8,
+      "total": 10,
+      "ratioPct": 80,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "bid_guarantee",
+      "label": "ערבות הצעה (ערבות מכרז בנקאית)",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "doc_fee_online",
+      "label": "תשלום / רכישת מסמכי מכרז (כולל מקוון)",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "tender_box",
+      "label": "תיבת המכרזים (מחלקת התקשרויות וביטוח)",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "committee_powers",
+      "label": "סמכויות ועדת המכרזים (פיצול / ביטול / מו\"מ)",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "bid_form",
+      "label": "טופס ההצעה / הצעת המחיר",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "declarations",
+      "label": "תצהירים משפטיים בפני עו\"ד",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "contract",
+      "label": "חוזה / הסכם התקשרות מצורף",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "technical_spec",
+      "label": "מפרט טכני / מפרט שירותים",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "insurance",
+      "label": "נספח ביטוחים / אישור קיום ביטוחים",
+      "presentIn": 8,
+      "total": 10,
+      "ratioPct": 80,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "performance_guarantee",
+      "label": "ערבות ביצוע",
+      "presentIn": 9,
+      "total": 10,
+      "ratioPct": 90,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "confidentiality_privacy",
+      "label": "סודיות / הגנת פרטיות / אבטחת מידע",
+      "presentIn": 9,
+      "total": 10,
+      "ratioPct": 90,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "accessibility_contact",
+      "label": "פרטי נגישות / שעות קבלת קהל",
+      "presentIn": 9,
+      "total": 10,
+      "ratioPct": 90,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    },
+    {
+      "key": "jurisdiction",
+      "label": "סמכות שיפוט מקומית",
+      "presentIn": 10,
+      "total": 10,
+      "ratioPct": 100,
+      "classification": "קבוע בתבנית-העל (Static Boilerplate)"
+    }
+  ]
+}

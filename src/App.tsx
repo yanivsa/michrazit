@@ -24,6 +24,7 @@ import { AppShell, type AppView } from './components/AppShell';
 import { DashboardPage } from './components/DashboardPage';
 import { MunicipalityProfilePage } from './components/MunicipalityProfilePage';
 import { TenderWizard } from './components/TenderWizard';
+import { ComplementaryWizardsPage } from './components/ComplementaryWizardsPage';
 
 export function App() {
   const [view, setView] = useState<AppView>('landing');
@@ -86,7 +87,11 @@ export function App() {
   }, [activeMunicipality?.id, reloadTenders]);
 
   async function handleCreateTender(category: TenderCategory, tenderNumber: string) {
-    const wizardData = createDefaultWizardData(category, tenderNumber);
+    const wizardData = createDefaultWizardData(
+      category,
+      tenderNumber,
+      activeMunicipality.defaultDocumentFeeNis ?? 300,
+    );
     const created = await createTender({
       municipalityId: activeMunicipality.id,
       wizardData,
@@ -103,7 +108,7 @@ export function App() {
   async function handleQuickStartFromLanding() {
     setView('dashboard');
     const num = `${Math.floor(20 + Math.random() * 75)}/2026`;
-    await handleCreateTender('SERVICES', num);
+    await handleCreateTender('SERVICES_MAINTENANCE', num);
   }
 
   async function handleSaveTender(
@@ -196,13 +201,17 @@ export function App() {
       onNavigate={(next) => setView(next)}
       onCreateNewTender={() => {
         const num = `${Math.floor(20 + Math.random() * 75)}/2026`;
-        void handleCreateTender('SERVICES', num);
+        void handleCreateTender('SERVICES_MAINTENANCE', num);
       }}
     >
       {toast && (
         <div className="fixed bottom-5 left-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-xl">
           {toast}
         </div>
+      )}
+
+      {view === 'extras' && (
+        <ComplementaryWizardsPage municipality={activeMunicipality} tenders={tenders} />
       )}
 
       {view === 'municipality' && (

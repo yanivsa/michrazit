@@ -1,4 +1,9 @@
-import { SEED_MUNICIPALITIES, createSeedTenders } from '../data/defaults';
+import {
+  SEED_MUNICIPALITIES,
+  createSeedTenders,
+  normalizeMunicipalityProfile,
+  normalizeWizardData,
+} from '../data/defaults';
 import type {
   MunicipalityProfile,
   TenderRecord,
@@ -66,10 +71,12 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export async function fetchMunicipalities(): Promise<MunicipalityProfile[]> {
   try {
     const res = await apiFetch<{ municipalities: MunicipalityProfile[] }>('/api/municipalities');
-    return res.municipalities;
+    return res.municipalities.map((m) => normalizeMunicipalityProfile(m));
   } catch {
     activeMode = 'local_fallback';
-    return loadLocal(LS_MUNIS_KEY, () => SEED_MUNICIPALITIES);
+    return loadLocal(LS_MUNIS_KEY, () => SEED_MUNICIPALITIES).map((m) =>
+      normalizeMunicipalityProfile(m),
+    );
   }
 }
 
@@ -134,12 +141,13 @@ export async function fetchTenders(municipalityId: string): Promise<TenderRecord
     const res = await apiFetch<{ tenders: TenderRecord[] }>(
       `/api/tenders?municipalityId=${encodeURIComponent(municipalityId)}`,
     );
-    return res.tenders;
+    return res.tenders.map((t) => ({ ...t, wizardData: normalizeWizardData(t.wizardData) }));
   } catch {
     activeMode = 'local_fallback';
     const all = loadLocal(LS_TENDERS_KEY, () => createSeedTenders());
     return all
       .filter((t) => t.municipalityId === municipalityId)
+      .map((t) => ({ ...t, wizardData: normalizeWizardData(t.wizardData) }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 }

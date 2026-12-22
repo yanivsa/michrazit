@@ -362,7 +362,35 @@ export function runLegalLinter(
     }
   });
 
-  // 4. Bid Guarantee Rules
+  // 4. Bid Guarantee & Pricing Items Rules
+  if (!data.pricing.pricingItems || data.pricing.pricingItems.length === 0) {
+    findings.push({
+      id: 'pricing-items-empty',
+      ruleCode: 'PRICING_ITEMS_REQUIRED',
+      severity: 'WARNING',
+      step: 4,
+      fieldLabel: 'טבלת רכיבי הצעת המחיר',
+      title: 'לא הוגדרו רכיבים בטבלת הצעת המחיר',
+      detail: 'טבלת רכיבי מחיר ברורה בטופס ההצעה מבטיחה השוואה אחידה ושוויונית בין המציעים.',
+      suggestion: 'הוסף לפחות רכיב תמחור אחד בשלב 4 (הצעת המחיר).',
+      legalBasis: 'פורמט אחיד לטופס ההצעה (מבנה המכרז)',
+    });
+  }
+
+  if (data.general.winnerMode === 'FIXED_SPLIT' && (!data.general.winnerCount || data.general.winnerCount < 2)) {
+    findings.push({
+      id: 'winner-count-invalid',
+      ruleCode: 'WINNER_COUNT_INVALID',
+      severity: 'ERROR',
+      step: 1,
+      fieldLabel: 'מספר הזוכים במכרז',
+      title: 'בפיצול זכייה חובה להגדיר לפחות 2 זוכים',
+      detail: 'נבחרה אפשרות של פיצול הזכייה בין כמה זוכים, אך מספר הזוכים שהוגדר קטן מ-2.',
+      suggestion: 'בחר 2, 3, 4 זוכים או מספר מותאם הגדול מ-1 בשלב 1.',
+      legalBasis: 'בהירות כללי המשחק והחלוקה בין זוכים',
+    });
+  }
+
   if (data.pricing.bidGuaranteeRequired) {
     if (!data.pricing.bidGuaranteeAmountNis || data.pricing.bidGuaranteeAmountNis <= 0) {
       findings.push({
@@ -395,8 +423,14 @@ export function runLegalLinter(
   }
 
   // 5. Dates Chronology (Step 5 + Bid Guarantee Valid Until)
-  const { publishDate, siteVisitMode, siteVisitDate, clarificationsDeadline, submissionDeadline } =
-    data.management;
+  const {
+    publishDate,
+    siteVisitMode,
+    siteVisitDate,
+    clarificationsDeadline,
+    clarificationsResponseDeadline,
+    submissionDeadline,
+  } = data.management;
   if (publishDate && clarificationsDeadline && publishDate > clarificationsDeadline) {
     findings.push({
       id: 'dates-publish-clarifications',
@@ -408,6 +442,42 @@ export function runLegalLinter(
       detail: `תאריך הפרסום (${publishDate}) מאוחר מתאריך שאלות ההבהרה (${clarificationsDeadline}).`,
       suggestion: 'עדכן את לוחות הזמנים בסדר כרונולוגי תקין.',
       legalBasis: 'מניעת סתירות ותקלות בלוח זמני המכרז',
+    });
+  }
+
+  if (
+    clarificationsDeadline &&
+    clarificationsResponseDeadline &&
+    clarificationsResponseDeadline < clarificationsDeadline
+  ) {
+    findings.push({
+      id: 'dates-clarifications-response',
+      ruleCode: 'DATES_CHRONOLOGY',
+      severity: 'ERROR',
+      step: 5,
+      fieldLabel: 'מועד מענה לשאלות הבהרה',
+      title: 'מועד המענה לשאלות הבהרה מוקדם ממועד הגשת השאלות',
+      detail: `מועד המענה (${clarificationsResponseDeadline}) אינו יכול לחול לפני מועד קבלת השאלות (${clarificationsDeadline}).`,
+      suggestion: 'קבע מועד מענה המאוחר ממועד השאלות ומוקדם ממועד ההגשה.',
+      legalBasis: 'כללי המשחק — הליך הבהרות תקין',
+    });
+  }
+
+  if (
+    clarificationsResponseDeadline &&
+    submissionDeadline &&
+    clarificationsResponseDeadline >= submissionDeadline
+  ) {
+    findings.push({
+      id: 'dates-response-submission',
+      ruleCode: 'DATES_CHRONOLOGY',
+      severity: 'ERROR',
+      step: 5,
+      fieldLabel: 'מועד מענה לשאלות הבהרה',
+      title: 'מועד המענה להבהרות אינו מוקדם ממועד ההגשה',
+      detail: 'יש לאפשר למציעים זמן סביר להיערך ולהגיש הצעה לאחר פרסום פרוטוקול ההבהרות.',
+      suggestion: 'הקדם את מועד המענה להבהרות לפחות 5 ימים לפני מועד ההגשה.',
+      legalBasis: 'עקרון ההגינות והשוויון במכרז',
     });
   }
 

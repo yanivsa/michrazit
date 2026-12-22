@@ -1,14 +1,18 @@
 import {
   CATEGORY_LABELS,
+  FRAMEWORK_ALLOCATION_LABELS,
   INDEXATION_LABELS,
   INSURANCE_TIER_LABELS,
   PRICING_MODEL_LABELS,
   PROCEDURE_LABELS,
+  PROCUREMENT_TYPE_LABELS,
+  WINNER_MODE_LABELS,
   type AssembledClause,
   type AssembledDocument,
   type AssembledSection,
   type ExecutiveSummary,
   type MunicipalityProfile,
+  type TemplateChangeEntry,
   type TenderWizardData,
   type TextRunSegment,
 } from '../types/tender';
@@ -37,6 +41,7 @@ interface ClauseDraft {
   title?: string;
   segments: TextRunSegment[];
   isDynamicClause: boolean;
+  changeReason?: string;
   table?: AssembledClause['table'];
 }
 
@@ -119,8 +124,14 @@ export function assembleTenderDocument(
   data: TenderWizardData,
 ): AssembledDocument {
   const linterReport = runLegalLinter(data, municipality);
+  const procurementTypeLabel = PROCUREMENT_TYPE_LABELS[data.general.procurementType];
   const categoryLabel = CATEGORY_LABELS[data.general.category];
   const procedureLabel = PROCEDURE_LABELS[data.general.procedureType];
+
+  const winnersSummary =
+    data.general.winnerMode === 'FIXED_SPLIT'
+      ? `פיצול זכייה בין ${data.general.winnerCount} זוכים`
+      : WINNER_MODE_LABELS[data.general.winnerMode];
 
   const optionLabel =
     data.general.optionPeriodsCount > 0
@@ -132,19 +143,20 @@ export function assembleTenderDocument(
 
   // =========================================================================
   // PART A — THE TENDER (המכרז — מסדיר את התחרות)
-  // Structured consistently on the single unified municipal tender blueprint
+  // Built empirically on Beer Sheva's 10-tender normalized municipal structure
   // =========================================================================
   const sec1Clauses: ClauseDraft[] = [
     {
       id: 'a-1-invitation',
       title: 'הזמנה להציע הצעות',
       isDynamicClause: true,
+      changeReason: 'הזרקת פרטי הרשות, סוג ההליך, מספר ושם המכרז',
       segments: [
         dyn(municipality.officialName, true),
         seg(' (להלן: "הרשות" או "המזמין"), באמצעות '),
         dyn(municipality.departmentName),
         seg(', מזמינה בזאת מציעים העומדים בכל תנאי הסף להגיש הצעות במסגרת '),
-        dyn(`${procedureLabel} מס' ${data.general.tenderNumber}`, true),
+        dyn(`${procurementTypeLabel} (${procedureLabel}) מס' ${data.general.tenderNumber}`, true),
         seg(' בנושא: '),
         dyn(data.general.title, true),
         seg('.'),
@@ -154,10 +166,47 @@ export function assembleTenderDocument(
       id: 'a-1-purpose',
       title: 'מהות ותכלית ההתקשרות',
       isDynamicClause: true,
+      changeReason: 'הגדרת מטרת ההתקשרות הייעודית למכרז',
       segments: [
-        seg('מטרת המכרז היא בחירת ספק/קבלן מתאים לביצוע ההתקשרות כדלקמן: '),
+        seg('מטרת ההליך היא בחירת ספק/קבלן מתאים לביצוע ההתקשרות כדלקמן: '),
         dyn(data.general.purposeDescription),
       ],
+    },
+    ...(data.general.isFramework
+      ? [
+          {
+            id: 'a-1-framework',
+            title: 'מתכונת מכרז מסגרת וחלוקת עבודה',
+            isDynamicClause: true,
+            changeReason: 'הפעלת מודול מכרז מסגרת ומנגנון בחירת הספק בפועל',
+            segments: [
+              dyn('מכרז זה הינו מכרז מסגרת '),
+              seg('שבמסגרתו ייבחרו מספר ספקים, וזהות הספק שממנו יוזמנו השירותים/העבודות בפועל תיקבע מפעם לפעם לפי המנגנון הבא: '),
+              dyn(FRAMEWORK_ALLOCATION_LABELS[data.general.frameworkAllocationMethod], true),
+              seg('.'),
+            ],
+          } satisfies ClauseDraft,
+        ]
+      : []),
+    {
+      id: 'a-1-winners',
+      title: 'מספר הזוכים ופיצול זכייה',
+      isDynamicClause: true,
+      changeReason: 'הגדרת זוכה יחיד מול פיצול זכייה',
+      segments:
+        data.general.winnerMode === 'FIXED_SPLIT'
+          ? [
+              seg('הזכייה במכרז זה תפוצל בין '),
+              dyn(`${data.general.winnerCount} זוכים`, true),
+              seg(' בהתאם לדירוג המשוקלל ולקריטריוני החלוקה הקבועים בחוברת המכרז.'),
+            ]
+          : data.general.winnerMode === 'DISCRETIONARY_SPLIT'
+            ? [
+                dyn(
+                  'הרשות שומרת לעצמה את הזכות, בכפוף לשיקול דעתה של ועדת המכרזים, לפצל את הזכייה בין יותר ממציע אחד.',
+                ),
+              ]
+            : [seg('במכרז זה ייבחר זוכה אחד בלבד לביצוע מלוא ההתקשרות.')],
     },
     {
       id: 'a-1-separation',
@@ -165,7 +214,7 @@ export function assembleTenderDocument(
       isDynamicClause: false,
       segments: [
         seg(
-          'חוברת זו מחולקת באופן סדור לשלושה חלקים: חלק א׳ וחלק ב׳ (המכרז ונספחיו) מסדירים את כללי התחרות, תנאי הסף, אמות המידה ואופן הגשת ההצעות; חלק ג׳ (ההסכם ונספחיו) מסדיר את מערכת היחסים החוזית ותנאי ההתקשרות מול הזוכה במכרז.',
+          'מסמכי ההליך מחולקים באופן סדור לשלושה חלקים: חלק א׳ (המכרז) וחלק ב׳ (טופס ההצעה, התצהירים וערבות ההצעה) מסדירים את כללי התחרות; חלק ג׳ (ההסכם ונספחיו) מסדיר את מערכת היחסים החוזית ותנאי ההתקשרות מול הזוכה.',
         ),
       ],
     },
@@ -173,6 +222,7 @@ export function assembleTenderDocument(
       id: 'a-1-period',
       title: 'תקופת ההתקשרות ואופציות',
       isDynamicClause: true,
+      changeReason: 'קביעת תקופת התקשרות בסיסית ואופציות הארכה',
       segments: [
         seg('תקופת ההתקשרות הבסיסית היא למשך '),
         dyn(`${data.general.contractMonths} חודשים`),
@@ -183,28 +233,32 @@ export function assembleTenderDocument(
     },
     {
       id: 'a-1-inspection',
-      title: 'עיון והורדת מסמכי המכרז',
+      title: 'עיון, רכישת מסמכים, קבלת קהל ונגישות',
       isDynamicClause: true,
-      segments:
-        data.general.documentPurchaseFeeNis > 0
+      changeReason: 'הזרקת עלות רכישת מסמכים, תשלום מקוון, שעות קבלת קהל ומייל נגישות',
+      segments: [
+        seg('ניתן לעיין במסמכי המכרז ללא תשלום באתר האינטרנט של הרשות בכתובת '),
+        dyn(municipality.website),
+        seg(' ובמשרדי '),
+        dyn(municipality.departmentName),
+        seg(` (${municipality.address}, שעות קבלת קהל: `),
+        dyn(municipality.officeHours),
+        seg('). '),
+        ...(data.general.documentPurchaseFeeNis > 0
           ? [
-              seg('ניתן לעיין במסמכי המכרז ללא תשלום באתר האינטרנט של הרשות בכתובת '),
-              dyn(municipality.website),
-              seg(' או במשרדי '),
-              dyn(municipality.departmentName),
-              seg(` (${municipality.address}). השתתפות במכרז כרוכה בתשלום דמי רכישת מסמכים בסך `),
-              dyn(fmtNis(data.general.documentPurchaseFeeNis)),
-              seg(' (שאינם מוחזרים). הנוסח המחייב הוא הנוסח הרשמי המופקד בידי הרשות.'),
+              seg('השתתפות במכרז כרוכה ברכישת המסמכים תמורת סך של '),
+              dyn(fmtNis(data.general.documentPurchaseFeeNis), true),
+              seg(' שלא יוחזר'),
+              ...(municipality.onlinePaymentUrl
+                ? [seg(' (לתשלום מקוון: '), dyn(municipality.onlinePaymentUrl), seg(')')]
+                : []),
+              seg('. '),
             ]
-          : [
-              seg('מסמכי המכרז זמינים לעיון ולהורדה ללא תשלום באתר האינטרנט של הרשות בכתובת '),
-              dyn(municipality.website),
-              seg(' וכן לעיון במשרדי '),
-              dyn(municipality.departmentName),
-              seg(' בכתובת '),
-              dyn(municipality.address),
-              seg('.'),
-            ],
+          : [dyn('הורדת מסמכי המכרז והשתתפות בו הן ללא תשלום דמי רכישה. ')]),
+        seg('לפניות בנושאי התאמות נגישות ניתן לפנות בדוא״ל '),
+        dyn(municipality.accessibilityEmail),
+        seg('.'),
+      ],
     },
   ];
 
@@ -216,7 +270,7 @@ export function assembleTenderDocument(
       isDynamicClause: false,
       segments: [
         seg(
-          'רשאי להשתתף במכרז רק מציע העומד באופן מלא ומצטבר בכל תנאי הסף המפורטים להלן במועד האחרון להגשת ההצעות. תנאי הסף הם תנאים בינאריים (עובר/נכשל), והצעה שאינה עומדת באחד מהם עלולה להיפסל על הסף.',
+          'רשאי להשתתף במכרז רק מציע העומד באופן מלא ומצטבר בכל תנאי הסף המפורטים להלן במועד האחרון להגשת ההצעות. תנאי הסף הם תנאים בינאריים (עובר/נכשל), והצעה שאינה עומדת באחד מהם תיפסל על הסף.',
         ),
       ],
     },
@@ -225,42 +279,93 @@ export function assembleTenderDocument(
   if (data.thresholds.requireIsraeliEntity) {
     sec2Clauses.push({
       id: 'a-2-legal-entity',
-      title: 'כשירות משפטית — ישות משפטית אחת',
-      isDynamicClause: !data.general.allowJointVenture ? false : true,
-      segments: data.general.allowJointVenture
-        ? [
-            seg('המציע הוא יחיד אזרח ישראל או תאגיד הרשום כדין בישראל. '),
-            dyn('במכרז זה תותר גם הגשת הצעה על ידי מיזם משותף (Joint Venture) בתנאי ששני השותפים מתחייבים ביחד ולחוד.'),
-          ]
-        : [
-            seg(
-              'המציע הוא ישות משפטית אחת בלבד — יחיד תושב ישראל או תאגיד הרשום כדין בישראל (חברה, שותפות רשומה או עמותה בעלת אישור ניהול תקין). לא תתקבל הצעה המוגשת על ידי "מיזם משותף" (Joint Venture), קבוצת חברות או "חברה בייסוד".',
-            ),
-          ],
-    });
-  }
-
-  if (data.thresholds.requirePublicBodiesLaw) {
-    sec2Clauses.push({
-      id: 'a-2-public-bodies-law',
-      title: 'אישורים לפי חוק עסקאות גופים ציבוריים, התשל"ו-1976',
-      isDynamicClause: false,
+      title: 'כשירות משפטית — תאגידים מול עוסק מורשה',
+      isDynamicClause: true,
+      changeReason: data.thresholds.corporationsOnly
+        ? 'הגבלת התמודדות לתאגידים רשומים בלבד'
+        : 'פתיחת ההתמודדות גם לעוסק מורשה שאינו תאגיד',
       segments: [
-        seg(
-          'המציע מחזיק בכל האישורים התקפים הנדרשים לפי חוק עסקאות גופים ציבוריים, התשל"ו-1976, לרבות: אישור פקיד שומה / רואה חשבון על ניהול פנקסי חשבונות ורשומות, אישור ניכוי מס במקור, ותצהיר מאומת בפני עורך דין בדבר היעדר הרשעות בעבירות לפי חוק עובדים זרים וחוק שכר מינימום.',
-        ),
+        ...(data.thresholds.corporationsOnly
+          ? [
+              dyn(
+                'רשאים להשתתף במכרז תאגידים הרשומים כדין בישראל בלבד (חברה, שותפות רשומה או עמותה בעלת אישור ניהול תקין). ',
+                true,
+              ),
+            ]
+          : [
+              dyn(
+                'רשאים להשתתף במכרז יחידים (עוסק מורשה אזרח ישראל) ותאגידים הרשומים כדין בישראל. ',
+                true,
+              ),
+            ]),
+        ...(data.general.allowJointVenture
+          ? [
+              dyn(
+                'במכרז זה תותר גם הגשת הצעה על ידי מיזם משותף (Joint Venture) בתנאי שכל השותפים מתחייבים ביחד ולחוד.',
+              ),
+            ]
+          : [
+              seg(
+                'המציע חייב להיות ישות משפטית אחת בלבד — לא תתקבל הצעה של "מיזם משותף" (Joint Venture) או "חברה בייסוד".',
+              ),
+            ]),
       ],
     });
   }
 
+  // Standard administrative thresholds (from Beer Sheva + New Tender 7 administrative conditions)
+  const adminItems: string[] = [];
+  if (data.thresholds.requirePublicBodiesLaw) {
+    adminItems.push(
+      'קיום מלוא האישורים התקפים לפי חוק עסקאות גופים ציבוריים, התשל״ו-1976 (ניהול פנקסי חשבונות, ניכוי מס במקור, היעדר הרשעות בעבירות עובדים זרים ושכר מינימום).',
+    );
+  }
   if (data.thresholds.requireDisabilityRepresentation) {
+    adminItems.push('עמידה בהוראות סעיף 2ב1 לחוק עסקאות גופים ציבוריים לעניין ייצוג הולם לאנשים עם מוגבלות.');
+  }
+  if (data.thresholds.requireNoCollusion) {
+    adminItems.push('היעדר תיאום הצעות עם מציע אחר במכרז.');
+  }
+  if (data.thresholds.requireNoConflict) {
+    adminItems.push('אי-הימצאות במצב של ניגוד עניינים מול הרשות או נבחריה.');
+  }
+  if (data.thresholds.requireNoConvictions) {
+    adminItems.push('היעדר הרשעות בעבירות שיש להן זיקה למכרז או שיש עמן קלון.');
+  }
+  if (data.thresholds.requireNotInsolvent) {
+    adminItems.push('אי-הימצאות בהליכי פירוק, חדלות פירעון, פשיטת רגל או כינוס נכסים.');
+  }
+  if (data.thresholds.requireLicensedSoftware) {
+    adminItems.push('התחייבות לשימוש בתוכנות מורשות כדין בלבד.');
+  }
+  if (data.thresholds.requireNoNegativeExperience) {
+    adminItems.push('היעדר ניסיון שלילי מתועד ומבוסס עם הרשות בהתקשרויות קודמות.');
+  }
+
+  if (adminItems.length > 0) {
     sec2Clauses.push({
-      id: 'a-2-disability-rep',
-      title: 'ייצוג הולם לאנשים עם מוגבלות (סעיף 2ב1 לחוק)',
+      id: 'a-2-admin-defaults',
+      title: 'תנאי סף מנהליים מחייבים',
+      isDynamicClause: false,
+      segments: [seg('המציע עומד במלוא תנאי הסף המנהליים המצטברים שלהלן:')],
+      table: {
+        headers: ['מס׳', 'תנאי סף מנהלי'],
+        rows: adminItems.map((txt, i) => [String(i + 1), txt]),
+        highlightDynamicCells: false,
+      },
+    });
+  }
+
+  if (data.management.siteVisitMode === 'MANDATORY') {
+    sec2Clauses.push({
+      id: 'a-2-site-visit-mandatory',
+      title: 'השתתפות חובה בכנס מציעים / סיור קבלנים',
       isDynamicClause: true,
+      changeReason: 'הגדרת סיור קבלנים כתנאי סף פוסל',
       segments: [
         dyn(
-          'המציע עומד בהוראות סעיף 2ב1 לחוק עסקאות גופים ציבוריים לעניין ייצוג הולם לאנשים עם מוגבלות, וצירף תצהיר מתאים בנוסח המצורף בנספח ב׳.',
+          `השתתפות נציג המציע בסיור המציעים שייערך ביום ${fmtDateHe(data.management.siteVisitDate)} במיקום ${data.management.siteVisitLocation} מהווה תנאי סף מחייב להשתתפות במכרז.`,
+          true,
         ),
       ],
     });
@@ -271,8 +376,13 @@ export function assembleTenderDocument(
       id: 'a-2-bid-guarantee',
       title: 'ערבות הצעה (ערבות מכרז)',
       isDynamicClause: true,
+      changeReason: 'קביעת סכום, תוקף ואופן הפקדת ערבות הצעה',
       segments: [
-        seg('המציע צירף להצעתו ערבות בנקאית אוטונומית ובלתי מותנית (או ערבות מחברת ביטוח ישראלית מורשית) בנוסח המדויק שבנספח ג׳, לטובת '),
+        seg('המציע צירף להצעתו ערבות בנקאית אוטונומית ובלתי מותנית (או ערבות מחברת ביטוח ישראלית מורשית'),
+        ...(data.pricing.bidGuaranteeDigitalAllowed
+          ? [dyn(' לרבות ערבות דיגיטלית תקנית')]
+          : []),
+        seg(') בנוסח המדויק שבנספח ג׳, לטובת '),
         dyn(municipality.officialName),
         seg(', בסך '),
         dyn(fmtNis(data.pricing.bidGuaranteeAmountNis), true),
@@ -283,16 +393,16 @@ export function assembleTenderDocument(
     });
   }
 
-  const thresholdSummaryList: string[] = [];
-  if (data.thresholds.requireIsraeliEntity) {
-    thresholdSummaryList.push(
-      data.general.allowJointVenture
-        ? 'כשירות משפטית בישראל (כולל מיזם משותף)'
-        : 'ישות משפטית אחת רשומה בישראל (ללא מיזם משותף/חברה בייסוד)',
-    );
-  }
+  const thresholdSummaryList: string[] = [
+    data.thresholds.corporationsOnly
+      ? 'תאגידים רשומים כדין בישראל בלבד'
+      : 'יחידים (עוסק מורשה) ותאגידים רשומים כדין בישראל',
+  ];
   if (data.thresholds.requirePublicBodiesLaw) {
-    thresholdSummaryList.push('אישורים תקפים לפי חוק עסקאות גופים ציבוריים (ניהול ספרים, מס במקור, שכר מינימום)');
+    thresholdSummaryList.push('אישורים תקפים לפי חוק עסקאות גופים ציבוריים + תנאי סף מנהליים');
+  }
+  if (data.management.siteVisitMode === 'MANDATORY') {
+    thresholdSummaryList.push(`השתתפות חובה בסיור מציעים (${fmtDateHe(data.management.siteVisitDate)})`);
   }
   if (data.pricing.bidGuaranteeRequired) {
     thresholdSummaryList.push(
@@ -319,11 +429,9 @@ export function assembleTenderDocument(
       parts.push(
         seg('איתנות פיננסית: מחזור כספי שנתי ממוצע של המציע בתחום המכרז אינו פוחת מסך של '),
         dyn(fmtNis(cond.minAnnualTurnoverNis ?? 0), true),
-        seg(` (ללא מע"מ). ${cond.description}`),
+        seg(` (ללא מע״מ). ${cond.description}`),
       );
-      thresholdSummaryList.push(
-        `מחזור כספי שנתי מינימלי: ${fmtNis(cond.minAnnualTurnoverNis ?? 0)}`,
-      );
+      thresholdSummaryList.push(`מחזור כספי שנתי מינימלי: ${fmtNis(cond.minAnnualTurnoverNis ?? 0)}`);
     } else if (cond.kind === 'LICENSE') {
       parts.push(
         seg('רישוי / סיווג קבלני: המציע מחזיק ברישיון/סיווג תקף כדלקמן — '),
@@ -340,6 +448,7 @@ export function assembleTenderDocument(
       id: `a-2-custom-${idx + 1}`,
       title: cond.title,
       isDynamicClause: true,
+      changeReason: `תנאי סף מקצועי/פיננסי מותאם (${cond.kind})`,
       segments: parts,
     });
   });
@@ -357,6 +466,7 @@ export function assembleTenderDocument(
       id: 'a-3-method',
       title: 'שיטת ההכרעה ושקלול ההצעות',
       isDynamicClause: true,
+      changeReason: 'הגדרת שיטת ההכרעה ומשקלות אמות המידה',
       segments:
         data.criteria.awardMethod === 'LOWEST_PRICE'
           ? [
@@ -371,7 +481,7 @@ export function assembleTenderDocument(
               ...(data.general.procedureType === 'TWO_STAGE'
                 ? [
                     dyn(
-                      `זהו מכרז דו-שלבי: תחילה תיבדק הצעת האיכות, ורק מציעים שיקבלו ציון איכות מזערי של ${data.criteria.minQualityScore} נקודות מתוך 100 יעברו לשלב פתיחת מעטפת הצעת המחיר.`,
+                      `זהו הליך דו-שלבי: תחילה תיבדק הצעת האיכות, ורק מציעים שיקבלו ציון איכות מזערי של ${data.criteria.minQualityScore} נקודות מתוך 100 יעברו לשלב פתיחת מעטפת הצעת המחיר.`,
                     ),
                   ]
                 : [
@@ -391,17 +501,18 @@ export function assembleTenderDocument(
   // Section 4 — Rules of the Game
   const submissionChannelText =
     data.management.submissionChannel === 'PHYSICAL_BOX'
-      ? `הגשה פיזית במעטפה סגורה ללא פרטי זיהוי חיצוניים, לתיבת המכרזים בכתובת: ${municipality.tenderBoxLocation}`
+      ? `הגשה ידנית במעטפה סגורה ללא פרטי זיהוי חיצוניים לתיבת המכרזים בכתובת: ${municipality.tenderBoxLocation}`
       : data.management.submissionChannel === 'DIGITAL'
-        ? `הגשה מקוונת בלבד באמצעות פורטל המכרזים של הרשות בכתובת: ${municipality.website}`
-        : `הגשה היברידית: הגשת העתק דיגיטלי בפורטל הרשות (${municipality.website}) וכן הפקדת ערבות מקורית בתיבת המכרזים (${municipality.tenderBoxLocation})`;
+        ? `הגשה מקוונת בלבד באמצעות תיבת המכרזים הדיגיטלית בפורטל הרשות: ${municipality.website}`
+        : `הגשה היברידית: הגשת העתק דיגיטלי בפורטל הרשות (${municipality.website}) והפקדת ערבות מקורית בתיבת המכרזים (${municipality.tenderBoxLocation})`;
 
   const sec4Clauses: ClauseDraft[] = [
     {
       id: 'a-4-schedule',
       title: 'לוח זמנים מחייב למכרז',
       isDynamicClause: true,
-      segments: [seg('להלן מועדי המכרז המחייבים. איחור בהגשת ההצעה יביא לפסילתה על הסף:')],
+      changeReason: 'הגדרת לוח הזמנים המלא של המכרז',
+      segments: [seg('להלן מועדי המכרז המחייבים. מעטפה שתגיע לאחר מועד ההגשה תיפסל ולא תובא לדיון:')],
       table: {
         headers: ['שלב בהליך', 'מועד / פרטים'],
         rows: [
@@ -409,14 +520,18 @@ export function assembleTenderDocument(
           ...(data.management.siteVisitMode !== 'NONE'
             ? [
                 [
-                  `סיור מציעים (${data.management.siteVisitMode === 'MANDATORY' ? 'השתתפות חובה' : 'השתתפות רשות'})`,
+                  `כנס מציעים / סיור קבלנים (${data.management.siteVisitMode === 'MANDATORY' ? 'חובה — תנאי סף' : 'רשות'})`,
                   `${fmtDateHe(data.management.siteVisitDate)} | מיקום: ${data.management.siteVisitLocation}`,
                 ],
               ]
             : []),
           [
             'מועד אחרון להגשת שאלות הבהרה בכתב',
-            `${fmtDateHe(data.management.clarificationsDeadline)} לדוא"ל ${municipality.contactEmail}`,
+            `${fmtDateHe(data.management.clarificationsDeadline)} לדוא״ל ${municipality.contactEmail}`,
+          ],
+          [
+            'מועד משוער לפרסום מענה לשאלות הבהרה',
+            `${fmtDateHe(data.management.clarificationsResponseDeadline)} באתר ${municipality.website}`,
           ],
           [
             'מועד אחרון להגשת הצעות',
@@ -430,12 +545,15 @@ export function assembleTenderDocument(
       id: 'a-4-clarifications',
       title: 'שאלות הבהרה ופרוטוקול הבהרות',
       isDynamicClause: true,
+      changeReason: 'קביעת ערוץ הבהרות וחובת צירוף פרוטוקול חתום',
       segments: [
-        seg('שאלות הבהרה יופנו בכתב בלבד (בקובץ Word) אל '),
+        seg('שאלות הבהרה יופנו בכתב בלבד (קובץ Word) אל '),
         dyn(municipality.departmentName),
-        seg(' בדוא"ל '),
+        seg(' בדוא״ל '),
         dyn(municipality.contactEmail),
-        seg(' עד למועד הנקוב בטבלת לוח הזמנים. תשובות הרשות יפורסמו כפרוטוקול הבהרות אחיד באתר הרשות ('),
+        seg(' (טלפון לבירורים: '),
+        dyn(municipality.contactPhone),
+        seg('). תשובות הרשות יפורסמו כפרוטוקול הבהרות אחיד באתר הרשות ('),
         dyn(municipality.website),
         seg('). '),
         ...(data.management.clarificationsProtocolMandatory
@@ -451,10 +569,11 @@ export function assembleTenderDocument(
       id: 'a-4-submission',
       title: 'אופן הגשת ההצעות',
       isDynamicClause: true,
+      changeReason: 'בחירת ערוץ הגשה (תיבה פיזית / דיגיטלית / היברידית)',
       segments: [
         dyn(submissionChannelText),
-        seg('. על גבי המעטפה יצוין אך ורק מספר המכרז: '),
-        dyn(`"מכרז מס' ${data.general.tenderNumber} — ${data.general.title}"`),
+        seg('. על גבי המעטפה יצוין אך ורק: '),
+        dyn(`"${procurementTypeLabel} מס׳ ${data.general.tenderNumber} — ${data.general.title}"`),
         seg('.'),
       ],
     },
@@ -462,11 +581,14 @@ export function assembleTenderDocument(
       id: 'a-4-committee-powers',
       title: 'סמכויות ועדת המכרזים',
       isDynamicClause: true,
+      changeReason: 'הגדרת סמכויות פיצול ומו״מ של ועדת המכרזים',
       segments: [
         dyn(municipality.committeeName),
-        seg(' אינה מתחייבת לקבל את ההצעה הזולה ביותר או כל הצעה שהיא, ורשאית לבטל את המכרז או לפרסם מכרז חדש מטעמים תקציביים, מקצועיים או ענייניים לפי תקנות העיריות (מכרזים). '),
-        ...(data.management.allowSplitAward
-          ? [dyn('הוועדה רשאית לפצל את הזכייה בין יותר ממציע אחד בהתאם לצורכי הרשות. ')]
+        seg(
+          ' אינה מתחייבת לקבל את ההצעה הזולה ביותר או כל הצעה שהיא, ורשאית לבטל את המכרז או לפרסם מכרז חדש מטעמים תקציביים, מקצועיים או ענייניים לפי תקנות העיריות (מכרזים). ',
+        ),
+        ...(data.general.winnerMode !== 'SINGLE' || data.management.allowSplitAward
+          ? [dyn('הוועדה רשאית לפצל את הזכייה בין יותר ממציע אחד בהתאם לתנאי המכרז. ')]
           : []),
         ...(data.management.allowNegotiation
           ? [
@@ -480,20 +602,21 @@ export function assembleTenderDocument(
   ];
 
   // =========================================================================
-  // PART B — TENDER APPENDICES (נספחי המכרז)
+  // PART B — TENDER APPENDICES (טופס ההצעה, טבלת רכיבי מחיר, תצהירים, ערבות הצעה)
   // =========================================================================
-  appendicesIncluded.push('נספח א׳ — טופס ההצעה והצעת המחיר');
+  appendicesIncluded.push('נספח א׳ — טופס ההצעה וטבלת רכיבי הצעת המחיר');
   const partBAppendixA: ClauseDraft[] = [
     {
       id: 'b-a-bid-form',
       title: 'כתב ההצעה והצהרת המציע',
       isDynamicClause: true,
+      changeReason: 'פרטי זיהוי המכרז ומבנה התמחור בטופס ההצעה',
       segments: [
         seg('לכבוד: '),
         dyn(municipality.officialName, true),
         seg(' — '),
         dyn(municipality.committeeName),
-        seg('. הנדון: הצעה למכרז מס׳ '),
+        seg(`. הנדון: הצעה ל${procurementTypeLabel} מס׳ `),
         dyn(data.general.tenderNumber, true),
         seg(' — '),
         dyn(data.general.title),
@@ -506,11 +629,11 @@ export function assembleTenderDocument(
         rows: [
           ['שם המציע המלא (תאגיד / עוסק מורשה)', '_________________________________'],
           ['מספר ח.פ. / ע.מ. / עמותה', '_________________________________'],
-          ['כתובת, טלפון ודוא"ל איש קשר', '_________________________________'],
+          ['כתובת, טלפון ודוא״ל איש קשר', '_________________________________'],
           ['מבנה התמחור במכרז', PRICING_MODEL_LABELS[data.pricing.pricingModel]],
           [
-            `סכום ההצעה (${data.pricing.vatIncluded ? 'כולל מע"מ' : 'ללא מע"מ'})`,
-            '_________________ ש"ח (ובמילים: ___________________)',
+            `סה״כ הצעת המחיר (${data.pricing.vatIncluded ? 'כולל מע״מ' : 'ללא מע״מ'})`,
+            '_________________ ש״ח (ובמילים: ___________________)',
           ],
           ['הערות תמחור מחייבות', data.pricing.pricingNotes || 'לפי תנאי המכרז'],
           ['חתימת מורשי החתימה וחותמת המציע + תאריך', '_________________________________'],
@@ -518,12 +641,39 @@ export function assembleTenderDocument(
         highlightDynamicCells: true,
       },
     },
+    {
+      id: 'b-a-pricing-items',
+      title: 'טבלת רכיבי הצעת המחיר (למילוי על ידי המציע)',
+      isDynamicClause: true,
+      changeReason: 'טבלת רכיבי התמחיר הדינמית שנבנתה בשלב 4',
+      segments: [
+        seg('המציע יציין בטבלה להלן את המחיר המבוקש על ידו עבור כל אחד מרכיבי הצעת המחיר ('),
+        dyn(data.pricing.vatIncluded ? 'בש״ח, כולל מע״מ' : 'בש״ח, ללא מע״מ', true),
+        seg('):'),
+      ],
+      table: {
+        headers: [
+          'מס׳',
+          'השירות / העבודה המבוקשת',
+          'היקף מוערך / יחידת מידה',
+          'המחיר המבוקש ליחידה (למילוי ע״י המציע)',
+        ],
+        rows: data.pricing.pricingItems.map((item, idx) => [
+          `(${idx + 1})`,
+          item.description,
+          item.unitOrMonthlyVolume,
+          '___________ ש״ח',
+        ]),
+        highlightDynamicCells: true,
+      },
+    },
   ];
 
   appendicesIncluded.push('נספח ב׳ — תצהירים משפטיים (חוק ורשות)');
   const declarationLines: string[] = [
-    'תצהיר חובה לפי חוק עסקאות גופים ציבוריים, התשל"ו-1976 (היעדר הרשעות בעבירות עובדים זרים ושכר מינימום).',
-    'תצהיר עמידה מלאה בכל תנאי הסף המקצועיים והפיננסיים של המכרז.',
+    'תצהיר חובה לפי חוק עסקאות גופים ציבוריים, התשל״ו-1976 (היעדר הרשעות בעבירות עובדים זרים ושכר מינימום).',
+    'תצהיר עמידה מלאה בכל תנאי הסף המנהליים, המקצועיים והפיננסיים של המכרז.',
+    'תצהיר אי-תיאום הצעות והצהרה בדבר שימוש בתוכנות מורשות בלבד.',
   ];
   if (data.contract.declarations.noConflictOfInterest) {
     declarationLines.push('תצהיר היעדר ניגוד עניינים (אישי, עסקי ומוסדי) מול הרשות ונבחריה.');
@@ -540,11 +690,11 @@ export function assembleTenderDocument(
       id: 'b-b-declarations',
       title: 'תצהיר מרוכז מאומת בפני עורך דין',
       isDynamicClause: true,
+      changeReason: 'הרכבת רשימת התצהירים שנבחרו באשף',
       segments: [
         seg(
-          'אני הח"מ, ____________, ת.ז. ____________, לאחר שהוזהרתי כי עליי להצהיר את האמת וכי אהיה צפוי לעונשים הקבועים בחוק אם לא אעשה כן, מצהיר בזאת בכתב בשם המציע ',
+          'אני הח״מ, ____________, ת.ז. ____________, לאחר שהוזהרתי כי עליי להצהיר את האמת וכי אהיה צפוי לעונשים הקבועים בחוק אם לא אעשה כן, מצהיר בזאת בכתב בשם המציע לטובת ',
         ),
-        seg('לטובת '),
         dyn(municipality.officialName),
         seg(' כדלקמן:'),
       ],
@@ -560,7 +710,7 @@ export function assembleTenderDocument(
       isDynamicClause: false,
       segments: [
         seg(
-          'אני הח"מ, עו"ד ____________ (מ.ר. ________), מאשר בזאת כי ביום ________ הופיע בפניי מר/גב׳ ____________, שזיהה עצמו באמצעות ת.ז. ________, ולאחר שהזהרתיו כי עליו להצהיר את האמת, אישר את נכונות הצהרתו וחתם עליה בפניי.',
+          'אני הח״מ, עו״ד ____________ (מ.ר. ________), מאשר בזאת כי ביום ________ הופיע בפניי מר/גב׳ ____________, שזיהה עצמו באמצעות ת.ז. ________, ולאחר שהזהרתיו כי עליו להצהיר את האמת, אישר את נכונות הצהרתו וחתם עליה בפניי.',
         ),
       ],
     },
@@ -570,15 +720,15 @@ export function assembleTenderDocument(
     {
       id: 'sec-b-1',
       part: 'PART_B_TENDER_APPENDICES',
-      partTitle: 'חלק ב׳ — נספחי המכרז',
+      partTitle: 'חלק ב׳ — טופס ההצעה ונספחי המכרז',
       number: 'נספח א׳',
-      title: 'טופס ההצעה והצעת המחיר',
+      title: 'טופס ההצעה וטבלת הצעת המחיר',
       clauses: numberClauses('א', partBAppendixA),
     },
     {
       id: 'sec-b-2',
       part: 'PART_B_TENDER_APPENDICES',
-      partTitle: 'חלק ב׳ — נספחי המכרז',
+      partTitle: 'חלק ב׳ — טופס ההצעה ונספחי המכרז',
       number: 'נספח ב׳',
       title: 'תצהירים משפטיים',
       clauses: numberClauses('ב', partBAppendixB),
@@ -590,7 +740,7 @@ export function assembleTenderDocument(
     partBSections.push({
       id: 'sec-b-3',
       part: 'PART_B_TENDER_APPENDICES',
-      partTitle: 'חלק ב׳ — נספחי המכרז',
+      partTitle: 'חלק ב׳ — טופס ההצעה ונספחי המכרז',
       number: 'נספח ג׳',
       title: 'נוסח כתב ערבות הצעה',
       clauses: numberClauses('ג', [
@@ -598,6 +748,7 @@ export function assembleTenderDocument(
           id: 'b-c-bid-guarantee-text',
           title: 'כתב ערבות בנקאית אוטונומית',
           isDynamicClause: true,
+          changeReason: 'הזרקת סכום ותוקף ערבות הצעה',
           segments: [
             seg('לכבוד: '),
             dyn(municipality.officialName, true),
@@ -605,7 +756,7 @@ export function assembleTenderDocument(
             dyn(municipality.address),
             seg('. אנו ערבים בזה כלפיכם לסילוק כל סכום עד לסך של '),
             dyn(fmtNis(data.pricing.bidGuaranteeAmountNis), true),
-            seg(' שתדרשו מאת המציע בקשר למכרז מס׳ '),
+            seg(` שתדרשו מאת המציע בקשר ל${procurementTypeLabel} מס׳ `),
             dyn(data.general.tenderNumber, true),
             seg(
               '. נשלם לכם את הסכום הנדרש תוך 7 ימים מיום קבלת דרישתכם הראשונה בכתב, מבלי שתהיו חייבים לנמק את דרישתכם ומבלי שנטען כלפיכם טענת הגנה כלשהי. ערבות זו תהיה בתוקף עד ליום ',
@@ -619,19 +770,20 @@ export function assembleTenderDocument(
   }
 
   // =========================================================================
-  // PART C — CONTRACT AND ITS APPENDICES (החוזה ונספחיו — מסדיר את ההתקשרות)
+  // PART C — CONTRACT AND ITS APPENDICES (החוזה ונספחיו)
   // =========================================================================
   const contractClauses: ClauseDraft[] = [
     {
       id: 'c-1-parties',
       title: 'הצדדים להסכם',
       isDynamicClause: true,
+      changeReason: 'הגדרת הרשות ומספר ההליך בהסכם ההתקשרות',
       segments: [
         seg('הסכם זה נערך ונחתם ביום ____ לחודש ________ שנת ______ בין '),
         dyn(municipality.officialName, true),
         seg(' מכתובת '),
         dyn(municipality.address),
-        seg(' (להלן: "הרשות" או "המזמין") לבין הזוכה במכרז מס׳ '),
+        seg(` (להלן: "הרשות" או "המזמין") לבין הזוכה ב${procurementTypeLabel} מס׳ `),
         dyn(data.general.tenderNumber, true),
         seg(' (להלן: "הספק" או "הקבלן").'),
       ],
@@ -640,6 +792,7 @@ export function assembleTenderDocument(
       id: 'c-1-scope-and-period',
       title: 'מהות ההסכם ותקופתו',
       isDynamicClause: true,
+      changeReason: 'תקופת ההסכם ואופציות ההארכה',
       segments: [
         seg('הספק מתחייב לבצע עבור הרשות את השירותים/העבודות המפורטים בנספח 1 (המפרט הטכני/שירותים) למשך '),
         dyn(contractPeriodFull),
@@ -650,6 +803,7 @@ export function assembleTenderDocument(
       id: 'c-1-payment',
       title: 'תמורה, תנאי תשלום והצמדה',
       isDynamicClause: true,
+      changeReason: 'תנאי תשלום (שוטף+) ומנגנון הצמדה למדד',
       segments: [
         seg('התמורה תשולם לספק בהתאם להצעת המחיר שאושרה ובכפוף לאישור מנהל הפרויקט מטעם הרשות, בתנאי תשלום של '),
         dyn(`שוטף + ${data.contract.paymentTermsDays} ימים`, true),
@@ -662,10 +816,11 @@ export function assembleTenderDocument(
       id: 'c-1-performance-guarantee',
       title: 'ערבות ביצוע',
       isDynamicClause: true,
+      changeReason: 'שיעור ותוקף ערבות הביצוע',
       segments: [
         seg('להבטחת מילוי מלא של התחייבויותיו לפי הסכם זה, ימציא הספק לרשות במועד חתימת ההסכם ערבות בנקאית אוטונומית ובלתי מותנית בשיעור של '),
         dyn(`${data.contract.performanceGuaranteePercent}%`, true),
-        seg(' מהיקף ההתקשרות הכולל (כולל מע"מ), בתוקף למשך כל תקופת ההסכם ועוד '),
+        seg(' מהיקף ההתקשרות הכולל (כולל מע״מ), בתוקף למשך כל תקופת ההסכם ועוד '),
         dyn(`${data.contract.performanceGuaranteeExtraDays} ימים`),
         seg(' לאחר סיומה, בנוסח נספח 3 לחוזה.'),
       ],
@@ -674,6 +829,7 @@ export function assembleTenderDocument(
       id: 'c-1-damages',
       title: 'פיצויים מוסכמים והפרת הסכם',
       isDynamicClause: true,
+      changeReason: 'סכום הפיצוי המוסכם היומי',
       segments: [
         seg('בגין כל יום של איחור בלתי מוצדק בביצוע ההתחייבויות או אי-עמידה במדדי השירות (SLA) שלא תוקנו לאחר התראה, תהא הרשות זכאית לפיצוי מוסכם מראש בסך '),
         dyn(fmtNis(data.contract.liquidatedDamagesDailyNis)),
@@ -694,6 +850,7 @@ export function assembleTenderDocument(
       id: 'c-1-jurisdiction',
       title: 'סמכות שיפוט ודין חל',
       isDynamicClause: true,
+      changeReason: 'עיר סמכות השיפוט המקומית מפרופיל הרשות',
       segments: [
         seg('על הסכם זה יחול הדין הישראלי בלבד. סמכות השיפוט המקומית הבלעדית בכל סכסוך הנובע מהסכם זה תהיה נתונה לבתי המשפט המוסמכים בעיר '),
         dyn(municipality.defaultCourtCity, true),
@@ -726,12 +883,14 @@ export function assembleTenderDocument(
           id: 'c-spec-main',
           title: 'תיאור השירותים / העבודות',
           isDynamicClause: true,
+          changeReason: 'מפרט טכני/שירותים ייעודי למכרז',
           segments: [dyn(data.contract.technicalSpecSummary)],
         },
         {
           id: 'c-spec-deliverables',
           title: 'תוצרים ואבני דרך מחייבים',
           isDynamicClause: true,
+          changeReason: 'רשימת תוצרים ואבני דרך',
           segments: [dyn(data.contract.deliverablesList)],
         },
       ]),
@@ -747,6 +906,7 @@ export function assembleTenderDocument(
           id: 'c-ins-intro',
           title: 'חובות הביטוח של הזוכה',
           isDynamicClause: true,
+          changeReason: `בחירת מסלול ביטוחים (${INSURANCE_TIER_LABELS[data.contract.insuranceTier]})`,
           segments: [
             seg('הספק מתחייב לערוך ולקיים על חשבונו לאורך כל תקופת ההסכם את פוליסות הביטוח המפורטות להלן (מסלול: '),
             dyn(INSURANCE_TIER_LABELS[data.contract.insuranceTier]),
@@ -775,12 +935,13 @@ export function assembleTenderDocument(
           id: 'c-perf-guar-text',
           title: 'כתב ערבות ביצוע אוטונומית',
           isDynamicClause: true,
+          changeReason: 'הזרקת אחוז ותוקף ערבות הביצוע',
           segments: [
             seg('לכבוד: '),
             dyn(municipality.officialName, true),
             seg('. לבקשת הספק, אנו ערבים בזה כלפיכם לסילוק כל סכום עד שיעור של '),
             dyn(`${data.contract.performanceGuaranteePercent}%`, true),
-            seg(' משווי ההתקשרות בגין מכרז מס׳ '),
+            seg(` משווי ההתקשרות בגין ${procurementTypeLabel} מס׳ `),
             dyn(data.general.tenderNumber, true),
             seg(
               '. נשלם לכם כל סכום נדרש תוך 7 ימים מקבלת דרישתכם הראשונה בכתב ללא צורך בהנמקה או הוכחת הפרה. ערבות זו תעמוד בתוקפה עד ',
@@ -805,6 +966,7 @@ export function assembleTenderDocument(
         id: 'c-conf-1',
         title: 'חובת שמירת סודיות מוחלטת',
         isDynamicClause: true,
+        changeReason: 'הפעלת נספח שמירת סודיות',
         segments: [
           seg('הספק וכל מי מטעמו מתחייבים לשמור בסודיות מוחלטת כל מידע, מסמך, נתון או חומר של '),
           dyn(municipality.officialName),
@@ -819,9 +981,10 @@ export function assembleTenderDocument(
         id: 'c-priv-1',
         title: 'הגנת פרטיות ואבטחת מידע (חוק הגנת הפרטיות ותיקון 13)',
         isDynamicClause: true,
+        changeReason: 'הפעלת נספח הגנת פרטיות ואבטחת מידע (תיקון 13)',
         segments: [
           dyn(
-            'הואיל ובמסגרת ההתקשרות נחשף הספק למידע אישי או למאגרי מידע של הרשות, מתחייב הספק לעמוד במלוא הוראות חוק הגנת הפרטיות, התשמ"א-1981 (לרבות תיקון 13), ותקנות הגנת הפרטיות (אבטחת מידע), התשע"ז-2017, למנות אחראי אבטחת מידע, לדווח מידית לרשות על כל אירוע אבטחה תוך 24 שעות, ולמחוק או להשיב כל מידע אישי בסיום ההתקשרות.',
+            'הואיל ובמסגרת ההתקשרות נחשף הספק למידע אישי או למאגרי מידע של הרשות, מתחייב הספק לעמוד במלוא הוראות חוק הגנת הפרטיות, התשמ״א-1981 (לרבות תיקון 13), ותקנות הגנת הפרטיות (אבטחת מידע), התשע״ז-2017, למנות אחראי אבטחת מידע, לדווח מידית לרשות על כל אירוע אבטחה תוך 24 שעות, ולמחוק או להשיב כל מידע אישי בסיום ההתקשרות.',
           ),
         ],
       });
@@ -841,15 +1004,15 @@ export function assembleTenderDocument(
     {
       id: 'sec-a-1',
       part: 'PART_A_TENDER',
-      partTitle: 'חלק א׳ — הזמנה להציע הצעות ותנאי המכרז',
+      partTitle: `חלק א׳ — הזמנה להציע הצעות ותנאי ${procurementTypeLabel}`,
       number: '1',
-      title: 'הקדמה, מהות המכרז ותקופת ההתקשרות',
+      title: 'הקדמה, מהות המכרז, זוכים ותקופת ההתקשרות',
       clauses: numberClauses('1', sec1Clauses),
     },
     {
       id: 'sec-a-2',
       part: 'PART_A_TENDER',
-      partTitle: 'חלק א׳ — הזמנה להציע הצעות ותנאי המכרז',
+      partTitle: `חלק א׳ — הזמנה להציע הצעות ותנאי ${procurementTypeLabel}`,
       number: '2',
       title: 'תנאים מוקדמים להשתתפות במכרז (תנאי סף)',
       clauses: numberClauses('2', sec2Clauses),
@@ -857,7 +1020,7 @@ export function assembleTenderDocument(
     {
       id: 'sec-a-3',
       part: 'PART_A_TENDER',
-      partTitle: 'חלק א׳ — הזמנה להציע הצעות ותנאי המכרז',
+      partTitle: `חלק א׳ — הזמנה להציע הצעות ותנאי ${procurementTypeLabel}`,
       number: '3',
       title: 'אמות המידה להכרעה במכרז',
       clauses: numberClauses('3', sec3Clauses),
@@ -865,7 +1028,7 @@ export function assembleTenderDocument(
     {
       id: 'sec-a-4',
       part: 'PART_A_TENDER',
-      partTitle: 'חלק א׳ — הזמנה להציע הצעות ותנאי המכרז',
+      partTitle: `חלק א׳ — הזמנה להציע הצעות ותנאי ${procurementTypeLabel}`,
       number: '4',
       title: 'כללי המשחק, לוחות זמנים וסמכויות ועדת המכרזים',
       clauses: numberClauses('4', sec4Clauses),
@@ -877,12 +1040,33 @@ export function assembleTenderDocument(
   const allClauses = sections.flatMap((s) => s.clauses);
   const dynamicClauseCount = allClauses.filter((c) => c.isDynamicClause).length;
 
+  // Build Template Changes Report (דוח שינויים מהתבנית)
+  const changesFromMaster: TemplateChangeEntry[] = [];
+  for (const sec of sections) {
+    for (const cl of sec.clauses) {
+      if (!cl.isDynamicClause) continue;
+      const dynValues = cl.segments
+        .filter((s) => s.highlight)
+        .map((s) => s.text.trim())
+        .filter(Boolean);
+      changesFromMaster.push({
+        sectionTitle: `${sec.number}. ${sec.title}`,
+        clauseNumber: cl.number,
+        clauseTitle: cl.title || 'סעיף מותאם',
+        reason: 'סעיף/משתנה שנקבע מתשובות האשף או מפרופיל הרשות (מסומן בצהוב בטיוטה)',
+        dynamicValues: dynValues.slice(0, 4),
+      });
+    }
+  }
+
   const executiveSummary: ExecutiveSummary = {
     municipalityName: municipality.officialName,
+    procurementTypeLabel,
     tenderNumber: data.general.tenderNumber,
     tenderTitle: data.general.title,
     categoryLabel,
-    procedureLabel,
+    procedureLabel: data.general.isFramework ? `${procedureLabel} (מכרז מסגרת)` : procedureLabel,
+    winnersSummary,
     contractPeriodLabel: contractPeriodFull,
     estimatedBudgetFormatted: `${fmtNis(data.general.estimatedBudgetNis)} (אומדן פנימי — לא לפרסום בחוברת)`,
     keyDates: [
@@ -890,12 +1074,13 @@ export function assembleTenderDocument(
       ...(data.management.siteVisitMode !== 'NONE'
         ? [
             {
-              label: `סיור מציעים (${data.management.siteVisitMode === 'MANDATORY' ? 'חובה' : 'רשות'})`,
+              label: `כנס מציעים / סיור (${data.management.siteVisitMode === 'MANDATORY' ? 'חובה' : 'רשות'})`,
               value: fmtDateHe(data.management.siteVisitDate),
             },
           ]
         : []),
       { label: 'שאלות הבהרה עד', value: fmtDateHe(data.management.clarificationsDeadline) },
+      { label: 'מענה להבהרות עד', value: fmtDateHe(data.management.clarificationsResponseDeadline) },
       {
         label: 'מועד אחרון להגשה',
         value: `${fmtDateHe(data.management.submissionDeadline)} בשעה ${data.management.submissionTime}`,
@@ -929,6 +1114,7 @@ export function assembleTenderDocument(
 
   return {
     municipality,
+    procurementTypeLabel,
     tenderNumber: data.general.tenderNumber,
     tenderTitle: data.general.title,
     categoryLabel,
@@ -936,7 +1122,9 @@ export function assembleTenderDocument(
     sections,
     executiveSummary,
     linterReport,
+    changesFromMaster,
     dynamicClauseCount,
     totalClauseCount: allClauses.length,
+    wizardData: data,
   };
 }

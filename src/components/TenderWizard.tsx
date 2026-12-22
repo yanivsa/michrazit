@@ -139,17 +139,18 @@ export function TenderWizard({
   const [downloading, setDownloading] = useState<string | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
-  const lastSavedSigRef = useRef<string>(
-    JSON.stringify({ id: tender.id, step: Math.min(Math.max(tender.currentStep || 1, 1), 7), data: tender.wizardData }),
+  const lastSavedDataSigRef = useRef<string>(
+    JSON.stringify({ id: tender.id, data: tender.wizardData }),
   );
+  const lastSavedStepRef = useRef<number>(Math.min(Math.max(tender.currentStep || 1, 1), 7));
 
   useEffect(() => {
     const initialStep = Math.min(Math.max(tender.currentStep || 1, 1), 7);
-    lastSavedSigRef.current = JSON.stringify({
+    lastSavedDataSigRef.current = JSON.stringify({
       id: tender.id,
-      step: initialStep,
       data: tender.wizardData,
     });
+    lastSavedStepRef.current = initialStep;
     setData(tender.wizardData);
     setStep(initialStep);
     setSaveState('saved');
@@ -162,23 +163,41 @@ export function TenderWizard({
   );
   const linter = assembled.linterReport;
 
-  // Debounced auto-save (fires ONLY when signature genuinely changed)
+  // Debounced auto-save (shows dirty/saving indicator ONLY when data actually changed;
+  // step-only navigation persists silently in the background)
   useEffect(() => {
-    const currentSig = JSON.stringify({ id: tender.id, step, data });
-    if (currentSig === lastSavedSigRef.current) {
+    const currentDataSig = JSON.stringify({ id: tender.id, data });
+    const dataChanged = currentDataSig !== lastSavedDataSigRef.current;
+    const stepChanged = step !== lastSavedStepRef.current;
+
+    if (!dataChanged && !stepChanged) {
       return;
     }
-    setSaveState('dirty');
+
+    if (dataChanged) {
+      setSaveState('dirty');
+    }
+
     const timer = setTimeout(() => {
-      setSaveState('saving');
+      if (dataChanged) {
+        setSaveState('saving');
+      }
       void onSaveRef
         .current(tender.id, data, step)
         .then(() => {
-          lastSavedSigRef.current = currentSig;
-          setSaveState('saved');
+          lastSavedDataSigRef.current = currentDataSig;
+          lastSavedStepRef.current = step;
+          if (dataChanged) {
+            setSaveState('saved');
+          }
         })
-        .catch(() => setSaveState('dirty'));
-    }, 650);
+        .catch(() => {
+          if (dataChanged) {
+            setSaveState('dirty');
+          }
+        });
+    }, dataChanged ? 650 : 300);
+
     return () => clearTimeout(timer);
   }, [data, step, tender.id]);
 
@@ -725,7 +744,7 @@ export function TenderWizard({
 
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      אומדן תקציבי בש״ח (פנימי בלבד — לתמצית מנהלים)
+                      אומדן תקציבי בש״ח (פנימי בלבד)
                     </label>
                     <input
                       type="number"
@@ -744,7 +763,7 @@ export function TenderWizard({
 
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      דמי רכישת מסמכים בש״ח (0 = חינם באתר)
+                      דמי רכישת מסמכים בש״ח (0 = חינם)
                     </label>
                     <input
                       type="number"
@@ -1626,7 +1645,7 @@ export function TenderWizard({
                       תוצרים ואבני דרך מחייבים
                     </label>
                     <textarea
-                      rows={3}
+                      rows={5}
                       value={data.contract.deliverablesList}
                       onChange={(e) =>
                         setData({

@@ -197,16 +197,20 @@ export function MunicipalityProfilePage({
               PNG או JPG עד 450KB. מוטמע עם טקסט חלופי (Alt Text) נגיש.
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <label className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-blue-800 cursor-pointer">
+              <label
+                htmlFor="muni-logo-upload"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-blue-800 cursor-pointer"
+              >
                 <ImagePlus className="h-4 w-4" />
                 העלאת סמל
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  className="hidden"
-                  onChange={(e) => handleLogoUpload(e.target.files?.[0] ?? null)}
-                />
               </label>
+              <input
+                id="muni-logo-upload"
+                type="file"
+                accept="image/png,image/jpeg"
+                className="sr-only"
+                onChange={(e) => handleLogoUpload(e.target.files?.[0] ?? null)}
+              />
               {form.logoDataUrl && (
                 <button
                   type="button"
@@ -232,10 +236,11 @@ export function MunicipalityProfilePage({
         {/* Fields Column */}
         <div className="grid gap-4 sm:grid-cols-2 lg:col-span-8">
           <div className="sm:col-span-1">
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-official-name" className="mb-1 block text-xs font-bold text-slate-700">
               שם רשמי של הרשות *
             </label>
             <input
+              id="muni-official-name"
               type="text"
               required
               placeholder="למשל: עיריית אשדוד / מועצה מקומית להבים"
@@ -246,8 +251,9 @@ export function MunicipalityProfilePage({
           </div>
 
           <div className="sm:col-span-1">
-            <label className="mb-1 block text-xs font-bold text-slate-700">סוג רשות</label>
+            <label htmlFor="muni-authority-type" className="mb-1 block text-xs font-bold text-slate-700">סוג רשות</label>
             <select
+              id="muni-authority-type"
               value={form.authorityType}
               onChange={(e) =>
                 setForm({ ...form, authorityType: e.target.value as AuthorityType })
@@ -263,10 +269,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-address" className="mb-1 block text-xs font-bold text-slate-700">
               כתובת בניין הרשות *
             </label>
             <input
+              id="muni-address"
               type="text"
               required
               placeholder="רחוב, מספר בית, עיר"
@@ -277,10 +284,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-tender-box" className="mb-1 block text-xs font-bold text-slate-700">
               מיקום מדויק של תיבת המכרזים *
             </label>
             <input
+              id="muni-tender-box"
               type="text"
               required
               placeholder="בניין העירייה, קומת קרקע, חדר 105 — תיבת המכרזים"
@@ -291,10 +299,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-committee" className="mb-1 block text-xs font-bold text-slate-700">
               שם ועדת המכרזים
             </label>
             <input
+              id="muni-committee"
               type="text"
               value={form.committeeName}
               onChange={(e) => setForm({ ...form, committeeName: e.target.value })}
@@ -303,10 +312,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-department" className="mb-1 block text-xs font-bold text-slate-700">
               שם המחלקה המטפלת
             </label>
             <input
+              id="muni-department"
               type="text"
               value={form.departmentName}
               onChange={(e) => setForm({ ...form, departmentName: e.target.value })}
@@ -315,10 +325,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-legal-advisor" className="mb-1 block text-xs font-bold text-slate-700">
               תואר היועץ המשפטי
             </label>
             <input
+              id="muni-legal-advisor"
               type="text"
               value={form.legalAdvisorTitle}
               onChange={(e) => setForm({ ...form, legalAdvisorTitle: e.target.value })}
@@ -327,10 +338,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-court-city" className="mb-1 block text-xs font-bold text-slate-700">
               עיר סמכות שיפוט מקומית (בחוזה)
             </label>
             <input
+              id="muni-court-city"
               type="text"
               placeholder="למשל: תל אביב / חיפה / נצרת / אשקלון"
               value={form.defaultCourtCity}
@@ -340,10 +352,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-email" className="mb-1 block text-xs font-bold text-slate-700">
               דוא״ל לשאלות הבהרה
             </label>
             <input
+              id="muni-email"
               type="email"
               dir="ltr"
               placeholder="tenders@muni.gov.il"
@@ -354,8 +367,9 @@ export function MunicipalityProfilePage({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">טלפון מחלקה</label>
+            <label htmlFor="muni-phone" className="mb-1 block text-xs font-bold text-slate-700">טלפון מחלקה</label>
             <input
+              id="muni-phone"
               type="text"
               dir="ltr"
               placeholder="03-5551234"
@@ -366,10 +380,11 @@ export function MunicipalityProfilePage({
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label htmlFor="muni-website" className="mb-1 block text-xs font-bold text-slate-700">
               כתובת עמוד המכרזים באתר הרשות
             </label>
             <input
+              id="muni-website"
               type="url"
               dir="ltr"
               placeholder="https://www.muni.gov.il/tenders"

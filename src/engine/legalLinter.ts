@@ -165,6 +165,7 @@ export function runLegalLinter(
           suggestion: `החלף את "${pat.label}" בתאריך או שנה מדויקים (למשל: "החל משנת ${currentYear - 3}").`,
           legalBasis: 'ע"א אלישרא מערכות נ׳ רשות שדות התעופה — עקרון הבהירות והחדות',
         });
+        break;
       }
     }
 
@@ -182,6 +183,7 @@ export function runLegalLinter(
           suggestion: 'הגדר תחום קונקרטי ומדיד (לדוגמה: "ניסיון בבניית מוסדות חינוך ומבני ציבור בשטח של 1,000 מ"ר ומעלה").',
           legalBasis: 'ע"א אלישרא — בהירות וחדות בכתיבת המכרז',
         });
+        break;
       }
     }
 

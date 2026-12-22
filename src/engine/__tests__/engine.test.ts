@@ -23,11 +23,13 @@ describe('Michrazit Deterministic Legal Linter', () => {
     expect(report.canExportFinal).toBe(true);
   });
 
-  it('catches Elishra vague time phrase ("בשלוש השנים האחרונות")', () => {
+  it('catches Elishra vague time phrase ("בשלוש השנים האחרונות") without duplicate overlapping warnings', () => {
     const data = createDefaultWizardData('SERVICES', '11/2026');
     data.thresholds.customConditions[0].description = 'ניסיון שנרכש בשלוש השנים האחרונות בגופים ציבוריים.';
     const report = runLegalLinter(data, sampleMuni);
-    expect(report.findings.some((f) => f.ruleCode === 'ELISHRA_VAGUE_TIME')).toBe(true);
+    const timeFindings = report.findings.filter((f) => f.ruleCode === 'ELISHRA_VAGUE_TIME');
+    expect(timeFindings).toHaveLength(1);
+    expect(report.score).toBe(92);
   });
 
   it('catches Elishra vague scope phrase ("כדוגמת פרויקט זה")', () => {

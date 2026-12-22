@@ -186,6 +186,13 @@ export function ComplementaryWizardsPage({
 
       {/* Active Wizard Panel */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        {tab !== 'single_supplier' && !assembled && (
+          <div className="py-8 text-center text-sm text-slate-600">
+            אין עדיין מכרזים לרשות <strong>{municipality.officialName}</strong>. צרו מכרז ראשון
+            בלוח המכרזים כדי להפיק טופס בדיקת הצעות, מכתב לזוכה או פרוטוקול הבהרות.
+          </div>
+        )}
+
         {/* TAB 1: BID EVALUATION */}
         {tab === 'evaluation' && assembled && (
           <div className="space-y-5">
@@ -347,7 +354,7 @@ export function ComplementaryWizardsPage({
 
             <button
               type="button"
-              disabled={busy !== null}
+              disabled={busy !== null || qaItems.length === 0}
               onClick={async () => {
                 setBusy('award-docx');
                 try {
@@ -415,6 +422,7 @@ export function ComplementaryWizardsPage({
                     <span className="text-xs font-extrabold text-slate-700">שאלה #{idx + 1}</span>
                     <button
                       type="button"
+                      aria-label={`הסר שאלה ${idx + 1}`}
                       onClick={() => setQaItems((prev) => prev.filter((x) => x.id !== qa.id))}
                       className="text-xs font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
                     >
@@ -474,7 +482,7 @@ export function ComplementaryWizardsPage({
 
             <button
               type="button"
-              disabled={busy !== null}
+              disabled={busy !== null || qaItems.length === 0}
               onClick={async () => {
                 setBusy('clar-docx');
                 try {
@@ -602,7 +610,7 @@ export function ComplementaryWizardsPage({
 
             <button
               type="button"
-              disabled={busy !== null}
+              disabled={busy !== null || qaItems.length === 0}
               onClick={async () => {
                 setBusy('ss-docx');
                 try {

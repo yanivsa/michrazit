@@ -159,6 +159,7 @@ export function TenderWizard({
   const [copilotInput, setCopilotInput] = useState('');
   const [copilotLoading, setCopilotLoading] = useState(false);
   const [copilotResult, setCopilotResult] = useState<CopilotSuggestionBundle | null>(null);
+  const [appliedCopilot, setAppliedCopilot] = useState<Record<string, boolean>>({});
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
   const lastSavedDataSigRef = useRef<string>(
@@ -184,6 +185,12 @@ export function TenderWizard({
     [municipality, data],
   );
   const linter = assembled.linterReport;
+  const effectiveHighlight = !linter.canExportFinal ? true : exportHighlighted;
+
+  // Scroll smoothly to top when switching steps or milestone
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step, milestoneBanner]);
 
   // Debounced auto-save (shows dirty/saving indicator ONLY when data actually changed;
   // step-only navigation persists silently in the background)
@@ -427,10 +434,10 @@ export function TenderWizard({
       const safeNum = (data.general.tenderNumber || 'tender').replace(/[^\w\u0590-\u05ff-]+/g, '_');
       const safeTitle = (data.general.title || 'מכרז').replace(/[^\w\u0590-\u05ff-]+/g, '_').slice(0, 28);
       if (kind === 'zip') {
-        const bytes = await buildTenderSuiteZip(assembled, { highlightChanges: exportHighlighted });
+        const bytes = await buildTenderSuiteZip(assembled, { highlightChanges: effectiveHighlight });
         downloadZipBytes(
           bytes,
-          `חבילת_מכרז_${safeNum}_${exportHighlighted ? 'טיוטה_צהובה' : 'נקי_לפרסום'}.zip`,
+          `חבילת_מכרז_${safeNum}_${effectiveHighlight ? 'טיוטה_צהובה' : 'נקי_לפרסום'}.zip`,
         );
       } else if (kind === 'draft') {
         const bytes = await buildTenderDocx(assembled, { highlightChanges: true });
@@ -439,13 +446,13 @@ export function TenderWizard({
         const bytes = await buildTenderDocx(assembled, { highlightChanges: false });
         downloadDocxBytes(bytes, `מכרז-${safeNum}-חוברת-מלאה-נקייה.docx`);
       } else if (kind === 'tender_only') {
-        const bytes = await buildTenderBodyOnlyDocx(assembled, { highlightChanges: exportHighlighted });
+        const bytes = await buildTenderBodyOnlyDocx(assembled, { highlightChanges: effectiveHighlight });
         downloadDocxBytes(bytes, `מכרז_${safeNum}_${safeTitle}.docx`);
       } else if (kind === 'contract_only') {
-        const bytes = await buildContractOnlyDocx(assembled, { highlightChanges: exportHighlighted });
+        const bytes = await buildContractOnlyDocx(assembled, { highlightChanges: effectiveHighlight });
         downloadDocxBytes(bytes, `חוזה_${safeNum}.docx`);
       } else if (kind === 'bid_form') {
-        const bytes = await buildBidFormOnlyDocx(assembled, { highlightChanges: exportHighlighted });
+        const bytes = await buildBidFormOnlyDocx(assembled, { highlightChanges: effectiveHighlight });
         downloadDocxBytes(bytes, `טופס_ההצעה_${safeNum}.docx`);
       } else if (kind === 'summary') {
         const bytes = await buildExecutiveSummaryDocx(assembled);
@@ -462,6 +469,7 @@ export function TenderWizard({
   async function handleRunCopilot() {
     if (copilotInput.trim().length < 15) return;
     setCopilotLoading(true);
+    setAppliedCopilot({});
     try {
       const bundle = await requestCopilotSuggestions(copilotInput);
       setCopilotResult(bundle);
@@ -586,7 +594,10 @@ export function TenderWizard({
                   <button
                     key={s.num}
                     type="button"
-                    onClick={() => setStep(s.num)}
+                    onClick={() => {
+                      setMilestoneBanner(null);
+                      setStep(s.num);
+                    }}
                     className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right transition cursor-pointer ${
                       isActive
                         ? 'bg-blue-50 text-blue-900 ring-1 ring-blue-200'
@@ -741,7 +752,7 @@ export function TenderWizard({
                           {copilotResult.suggestedCategory && (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
                                 setData((prev) => ({
                                   ...prev,
                                   general: {
@@ -750,31 +761,45 @@ export function TenderWizard({
                                     purposeDescription:
                                       copilotResult.suggestedPurpose || prev.general.purposeDescription,
                                   },
-                                }))
-                              }
-                              className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                                }));
+                                setAppliedCopilot((p) => ({ ...p, category: true }));
+                              }}
+                              className={`rounded-lg px-3 py-1.5 font-bold ring-1 cursor-pointer ${
+                                appliedCopilot.category
+                                  ? 'bg-emerald-600 text-white ring-emerald-600'
+                                  : 'bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
+                              }`}
                             >
-                              ✓ אשר קטגוריה ({CATEGORY_LABELS[copilotResult.suggestedCategory]})
+                              {appliedCopilot.category
+                                ? 'הוחל בהצלחה ✓'
+                                : `✓ אשר קטגוריה (${CATEGORY_LABELS[copilotResult.suggestedCategory]})`}
                             </button>
                           )}
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
                               setData((prev) => ({
                                 ...prev,
                                 thresholds: {
                                   ...prev.thresholds,
                                   customConditions: copilotResult.suggestedThresholds,
                                 },
-                              }))
-                            }
-                            className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                              }));
+                              setAppliedCopilot((p) => ({ ...p, thresholds: true }));
+                            }}
+                            className={`rounded-lg px-3 py-1.5 font-bold ring-1 cursor-pointer ${
+                              appliedCopilot.thresholds
+                                ? 'bg-emerald-600 text-white ring-emerald-600'
+                                : 'bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
+                            }`}
                           >
-                            ✓ אשר {copilotResult.suggestedThresholds.length} תנאי סף מוצעים
+                            {appliedCopilot.thresholds
+                              ? 'תנאי הסף הוחלו ✓'
+                              : `✓ אשר ${copilotResult.suggestedThresholds.length} תנאי סף מוצעים`}
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
                               setData((prev) => ({
                                 ...prev,
                                 criteria: {
@@ -782,26 +807,38 @@ export function TenderWizard({
                                   awardMethod: 'QUALITY_AND_PRICE',
                                   items: copilotResult.suggestedCriteria,
                                 },
-                              }))
-                            }
-                            className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                              }));
+                              setAppliedCopilot((p) => ({ ...p, criteria: true }));
+                            }}
+                            className={`rounded-lg px-3 py-1.5 font-bold ring-1 cursor-pointer ${
+                              appliedCopilot.criteria
+                                ? 'bg-emerald-600 text-white ring-emerald-600'
+                                : 'bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
+                            }`}
                           >
-                            ✓ אשר אמות מידה (100%)
+                            {appliedCopilot.criteria ? 'אמות המידה הוחלו ✓' : '✓ אשר אמות מידה (100%)'}
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
                               setData((prev) => ({
                                 ...prev,
                                 pricing: {
                                   ...prev.pricing,
                                   pricingItems: copilotResult.suggestedPricingItems,
                                 },
-                              }))
-                            }
-                            className="rounded-lg bg-emerald-50 px-3 py-1.5 font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                              }));
+                              setAppliedCopilot((p) => ({ ...p, pricing: true }));
+                            }}
+                            className={`rounded-lg px-3 py-1.5 font-bold ring-1 cursor-pointer ${
+                              appliedCopilot.pricing
+                                ? 'bg-emerald-600 text-white ring-emerald-600'
+                                : 'bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100'
+                            }`}
                           >
-                            ✓ אשר {copilotResult.suggestedPricingItems.length} רכיבי הצעת מחיר
+                            {appliedCopilot.pricing
+                              ? 'רכיבי המחיר הוחלו ✓'
+                              : `✓ אשר ${copilotResult.suggestedPricingItems.length} רכיבי הצעת מחיר`}
                           </button>
                         </div>
                       </div>
@@ -1999,12 +2036,13 @@ export function TenderWizard({
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="col-span-2">
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                  <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="step5-sub-date" className="mb-1 block text-xs font-bold text-slate-700">
                         מועד אחרון להגשה *
                       </label>
                       <input
+                        id="step5-sub-date"
                         type="date"
                         value={data.management.submissionDeadline}
                         onChange={(e) =>
@@ -2013,12 +2051,15 @@ export function TenderWizard({
                             management: { ...data.management, submissionDeadline: e.target.value },
                           })
                         }
-                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-600"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">שעה</label>
+                      <label htmlFor="step5-sub-time" className="mb-1 block text-xs font-bold text-slate-700">
+                        שעה אחרונה להגשה *
+                      </label>
                       <input
+                        id="step5-sub-time"
                         type="time"
                         value={data.management.submissionTime}
                         onChange={(e) =>
@@ -2027,7 +2068,7 @@ export function TenderWizard({
                             management: { ...data.management, submissionTime: e.target.value },
                           })
                         }
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                        className="w-full min-w-[140px] rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
                       />
                     </div>
                   </div>
@@ -2473,7 +2514,7 @@ export function TenderWizard({
                         type="button"
                         onClick={() => setExportHighlighted(true)}
                         className={`rounded-lg px-2.5 py-1 cursor-pointer ${
-                          exportHighlighted ? 'bg-amber-200 text-slate-900' : 'text-slate-600'
+                          effectiveHighlight ? 'bg-amber-200 text-slate-900' : 'text-slate-600'
                         }`}
                       >
                         טיוטה מסומנת בצהוב
@@ -2483,7 +2524,7 @@ export function TenderWizard({
                         disabled={!linter.canExportFinal}
                         onClick={() => setExportHighlighted(false)}
                         className={`rounded-lg px-2.5 py-1 disabled:opacity-40 cursor-pointer ${
-                          !exportHighlighted ? 'bg-slate-900 text-white' : 'text-slate-600'
+                          !effectiveHighlight ? 'bg-slate-900 text-white' : 'text-slate-600'
                         }`}
                       >
                         נקי לפרסום
@@ -2506,7 +2547,7 @@ export function TenderWizard({
                     <FileArchive className="h-4 w-4 text-yellow-300" />
                     {downloading === 'zip'
                       ? 'אורז 5 קבצי Word מונגשים...'
-                      : `הורדת חבילת ZIP מלאה (5 קבצי Word — ${exportHighlighted ? 'עם סימון צהוב' : 'נקי לפרסום'})`}
+                      : `הורדת חבילת ZIP מלאה (5 קבצי Word — ${effectiveHighlight ? 'עם סימון צהוב' : 'נקי לפרסום'})`}
                   </button>
 
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -2558,7 +2599,7 @@ export function TenderWizard({
                     <button
                       type="button"
                       disabled={downloading !== null}
-                      onClick={() => void handleDownload(exportHighlighted ? 'draft' : 'clean')}
+                      onClick={() => void handleDownload(effectiveHighlight ? 'draft' : 'clean')}
                       className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
                     >
                       <Download className="h-3.5 w-3.5 text-sky-300" />
@@ -2567,12 +2608,12 @@ export function TenderWizard({
                   </div>
                 </div>
 
-                {/* Live Preview Tabs */}
+                {/* Live Preview Tabs — single crisp horizontal row */}
                 <div className="rounded-2xl border border-slate-200 bg-white">
-                  <div className="flex flex-wrap border-b border-slate-200 px-3 pt-2 text-xs font-bold">
+                  <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 px-2 pt-2 text-[11px] font-bold">
                     {[
                       { id: 'summary' as const, label: 'תמצית מנהלים', icon: FileSpreadsheet },
-                      { id: 'document' as const, label: 'תצוגת המסמך (סימון צהוב)', icon: Eye },
+                      { id: 'document' as const, label: 'תצוגת המסמך (צהוב)', icon: Eye },
                       { id: 'changes' as const, label: `שינויים מהתבנית (${assembled.changesFromMaster.length})`, icon: GitCompare },
                       { id: 'versions' as const, label: `גרסאות (${versions.length})`, icon: History },
                     ].map((tab) => {
@@ -2582,7 +2623,7 @@ export function TenderWizard({
                           key={tab.id}
                           type="button"
                           onClick={() => setPreviewTab(tab.id)}
-                          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 transition cursor-pointer ${
+                          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-2.5 py-2 transition cursor-pointer ${
                             previewTab === tab.id
                               ? 'border-blue-700 text-blue-800'
                               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -2746,38 +2787,40 @@ export function TenderWizard({
               </div>
             )}
 
-            {/* Wizard Bottom Navigation */}
-            <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                disabled={step === 1}
-                onClick={() => setStep((s) => Math.max(1, s - 1))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                <ArrowRight className="h-4 w-4" />
-                חזרה
-              </button>
+            {/* Wizard Bottom Navigation (hidden while Milestone transition card is shown) */}
+            {milestoneBanner === null && (
+              <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  disabled={step === 1}
+                  onClick={() => setStep((s) => Math.max(1, s - 1))}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                >
+                  <ArrowRight className="h-4 w-4" />
+                  חזרה
+                </button>
 
-              {step < 7 ? (
-                <button
-                  type="button"
-                  onClick={handleNextStep}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-800 cursor-pointer"
-                >
-                  הבא: {STEPS[step].title}
-                  <ArrowLeft className="h-4 w-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleDownload('zip')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
-                >
-                  <FileArchive className="h-4 w-4" />
-                  הורדת חבילת ZIP (5 קבצי Word)
-                </button>
-              )}
-            </div>
+                {step < 7 ? (
+                  <button
+                    type="button"
+                    onClick={handleNextStep}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-800 cursor-pointer"
+                  >
+                    הבא: {STEPS[step].title}
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownload('zip')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+                  >
+                    <FileArchive className="h-4 w-4" />
+                    הורדת חבילת ZIP (5 קבצי Word)
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </section>
 

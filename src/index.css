@@ -10,6 +10,10 @@
     direction: rtl;
     text-align: right;
   }
+
+  select {
+    padding-left: 1.75rem;
+  }
 }
 
 .highlight-yellow {

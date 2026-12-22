@@ -148,10 +148,10 @@ export function LandingPage({ onEnterApp, onStartNewTender }: LandingPageProps) 
 
             <div className="mt-8 grid grid-cols-2 gap-3 text-xs text-slate-300 sm:grid-cols-4">
               {[
-                'אשף 7 שלבים מובנה',
-                'בקרה משפטית אוטומטית',
-                'Word נגיש + סימון צהוב',
-                'תמצית מנהלים לוועדה',
+                'אשף 7 שלבים + עוזר AI',
+                'חבילת ZIP (5 קבצי Word)',
+                '4 אשפים משלימים + Excel',
+                'תבנית אחידה (10 מכרזי ב״ש)',
               ].map((badge) => (
                 <div key={badge} className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />

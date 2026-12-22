@@ -51,6 +51,11 @@ export function App() {
     [tenders, activeTenderId],
   );
 
+  // Reset scroll to top on top-level view changes
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [view]);
+
   // Initial load of municipalities
   useEffect(() => {
     let cancelled = false;

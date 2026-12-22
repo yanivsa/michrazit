@@ -1,0 +1,2183 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  BookmarkPlus,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileCheck2,
+  FileSpreadsheet,
+  Highlighter,
+  History,
+  Info,
+  Plus,
+  Scale,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import {
+  CATEGORY_LABELS,
+  INDEXATION_LABELS,
+  INSURANCE_TIER_LABELS,
+  PRICING_MODEL_LABELS,
+  PROCEDURE_LABELS,
+  type EvaluationCriterion,
+  type MunicipalityProfile,
+  type TenderCategory,
+  type TenderRecord,
+  type TenderStatus,
+  type TenderVersionRecord,
+  type TenderWizardData,
+  type ThresholdCondition,
+  type ThresholdConditionKind,
+} from '../types/tender';
+import { assembleTenderDocument } from '../engine/assembler';
+import {
+  buildExecutiveSummaryDocx,
+  buildLegalReviewDocx,
+  buildTenderDocx,
+  downloadDocxBytes,
+} from '../docx/generator';
+import { fetchTenderVersions } from '../api/client';
+
+interface TenderWizardProps {
+  municipality: MunicipalityProfile;
+  tender: TenderRecord;
+  onSave: (
+    tenderId: string,
+    wizardData: TenderWizardData,
+    currentStep: number,
+    status?: TenderStatus,
+    saveVersionNote?: string,
+  ) => Promise<TenderRecord>;
+  onBackToDashboard: () => void;
+}
+
+const STEPS = [
+  { num: 1, title: 'כללי', subtitle: 'פרטי המכרז ותקופה' },
+  { num: 2, title: 'תנאי הסף', subtitle: 'תנאים בינאריים וסעיף 2א' },
+  { num: 3, title: 'אמות המידה', subtitle: 'משקלות ומדידות (100%)' },
+  { num: 4, title: 'הצעת המחיר', subtitle: 'מבנה מחיר וערבות הצעה' },
+  { num: 5, title: 'ניהול המכרז', subtitle: 'מועדים וכללי המשחק' },
+  { num: 6, title: 'החוזה ונספחיו', subtitle: 'מפרט, ביטוחים ופרטיות' },
+  { num: 7, title: 'סיום והורדה', subtitle: 'בקרה משפטית ו-Word' },
+] as const;
+
+const STEP_LEGAL_TIPS: Record<number, { heading: string; bullets: string[] }> = {
+  1: {
+    heading: 'טיפ משפטי — הקדמה ומבנה המכרז',
+    bullets: [
+      'לכל מכרז מצורף חוזה: חלק המכרז מסדיר את התחרות, והחוזה מסדיר את תנאי ההתקשרות.',
+      'האומדן התקציבי מופיע בתמצית המנהלים הפנימית בלבד ולא נחשף בחוברת המכרז למציעים.',
+      'בסגנון האחיד של מכרזית (תבנית ב״ש המנורמלת), ברירת המחדל היא ישות משפטית אחת ללא "מיזם משותף".',
+    ],
+  },
+  2: {
+    heading: 'טיפ משפטי — הלכת אלישרא וסעיף 2א',
+    bullets: [
+      'הלכת אלישרא: דרישה הניתנת ליותר מפירוש סביר אחד תפורש לטובת המציע ולרעת הרשות.',
+      'במקום "ניסיון בשלוש השנים האחרונות" — הזינו שנת התחלה מדויקת (למשל "החל משנת 2023").',
+      'כל תנאי סף הוא בינארי (עובר/נכשל) וחייב לעמוד ב-3 מבחנים: תכלית, מידתיות, ואי-תפירה.',
+    ],
+  },
+  3: {
+    heading: 'טיפ משפטי — אמות מידה להכרעה',
+    bullets: [
+      'אמות המידה מבטאות את סדר העדיפויות של הרשות ומבנות את שיקול דעת ועדת המכרזים.',
+      'חובה שהמשקלות יסתכמו בדיוק ל-100%, ושכל אמת מידה תהיה מדידה וכמותית.',
+      'הימנעו מ"התרשמות כללית" — המערכת תתריע אוטומטית על ניסוחים לא מדידים.',
+    ],
+  },
+  4: {
+    heading: 'טיפ משפטי — טופס ההצעה וערבות הצעה',
+    bullets: [
+      'טופס הצעה אחיד מבטיח בדיקה שוויונית ומונע טעויות טכניות של מציעים.',
+      'נוסח ערבות הצעה הוא רגיש במיוחד בפסיקה — תוקף הערבות חייב לחול לפחות 60–90 יום אחרי ההגשה.',
+      'סכום ערבות הצעה מקובל נע לרוב בין 2% ל-5% מהאומדן.',
+    ],
+  },
+  5: {
+    heading: 'טיפ משפטי — כללי המשחק ולוחות זמנים',
+    bullets: [
+      'הקפידו על סדר כרונולוגי תקין: פרסום ← סיור מציעים ← שאלות הבהרה ← הגשת הצעות.',
+      'שמרו מרווח של לפחות 7 ימים בין שאלות הבהרה להגשה כדי להפיץ פרוטוקול הבהרות מסודר.',
+      'חיוב חתימה וצירוף פרוטוקול ההבהרות מונע טענות של מציעים על אי-ידיעה.',
+    ],
+  },
+  6: {
+    heading: 'טיפ משפטי — החוזה, מפרט ואיסור מותגים',
+    bullets: [
+      'הימנעו מדרישת שמות מותגים במפרט — הדבר הופך מציעים לקהל שבוי ופוגע בשוויון (או הוסיפו "או שווה ערך").',
+      'אם ההתקשרות כוללת גישה למידע אישי או מערכות מידע — חובה להדליק נספח הגנת פרטיות ואבטחת מידע.',
+      'נספח הביטוחים כולל אוטומטית את הרשות כמבוטח נוסף וויתור על זכות תחלוף (סוברוגציה).',
+    ],
+  },
+  7: {
+    heading: 'שלב הגמר — בקרה משפטית והפקת קבצים',
+    bullets: [
+      'הורידו תחילה את "טיוטת העבודה עם סימון צהוב" ושלחו ליועמ״ש הרשות בצירוף דוח הבקרה.',
+      'לאחר אישור היועמ״ש, הפיקו בלחיצה אחת את "העותק הנקי לפרסום" (ללא סימון צהוב).',
+      'תמצית המנהלים מיועדת לוועדת המכרזים, המנכ״ל והגזבר בלבד וכוללת את האומדן.',
+    ],
+  },
+};
+
+export function TenderWizard({
+  municipality,
+  tender,
+  onSave,
+  onBackToDashboard,
+}: TenderWizardProps) {
+  const [step, setStep] = useState<number>(Math.min(Math.max(tender.currentStep || 1, 1), 7));
+  const [data, setData] = useState<TenderWizardData>(tender.wizardData);
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
+  const [previewTab, setPreviewTab] = useState<'summary' | 'document' | 'versions'>('summary');
+  const [versions, setVersions] = useState<TenderVersionRecord[]>([]);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const lastSavedSigRef = useRef<string>(
+    JSON.stringify({ id: tender.id, step: Math.min(Math.max(tender.currentStep || 1, 1), 7), data: tender.wizardData }),
+  );
+
+  useEffect(() => {
+    const initialStep = Math.min(Math.max(tender.currentStep || 1, 1), 7);
+    lastSavedSigRef.current = JSON.stringify({
+      id: tender.id,
+      step: initialStep,
+      data: tender.wizardData,
+    });
+    setData(tender.wizardData);
+    setStep(initialStep);
+    setSaveState('saved');
+  }, [tender.id]);
+
+  // Assemble document and run deterministic Legal Linter live on every change
+  const assembled = useMemo(
+    () => assembleTenderDocument(municipality, data),
+    [municipality, data],
+  );
+  const linter = assembled.linterReport;
+
+  // Debounced auto-save (fires ONLY when signature genuinely changed)
+  useEffect(() => {
+    const currentSig = JSON.stringify({ id: tender.id, step, data });
+    if (currentSig === lastSavedSigRef.current) {
+      return;
+    }
+    setSaveState('dirty');
+    const timer = setTimeout(() => {
+      setSaveState('saving');
+      void onSaveRef
+        .current(tender.id, data, step)
+        .then(() => {
+          lastSavedSigRef.current = currentSig;
+          setSaveState('saved');
+        })
+        .catch(() => setSaveState('dirty'));
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [data, step, tender.id]);
+
+  // Load versions when opening Step 7 or versions tab
+  useEffect(() => {
+    if (step === 7) {
+      void fetchTenderVersions(tender.id).then(setVersions);
+    }
+  }, [step, tender.id]);
+
+  const progressPct = Math.round((step / 7) * 100);
+  const currentStepFindings = linter.findings.filter((f) => f.step === step);
+  const totalCriteriaWeight = data.criteria.items.reduce(
+    (sum, item) => sum + Number(item.weight || 0),
+    0,
+  );
+
+  function findingsCountForStep(s: number) {
+    const items = linter.findings.filter((f) => f.step === s);
+    return {
+      errors: items.filter((f) => f.severity === 'ERROR').length,
+      warnings: items.filter((f) => f.severity === 'WARNING').length,
+    };
+  }
+
+  function addThresholdCondition(kind: ThresholdConditionKind) {
+    const id = `tc-${Date.now().toString(36)}`;
+    const defaults: Record<ThresholdConditionKind, Partial<ThresholdCondition>> = {
+      EXPERIENCE: {
+        title: 'ניסיון בביצוע פרויקטים במגזר הציבורי',
+        description: 'ניסיון מוכח בביצוע עבודות או שירותים תואמים עבור רשויות מקומיות.',
+        experienceSinceYear: 2023,
+        projectCount: 2,
+        projectSector: 'מוסדות חינוך ומבני ציבור',
+      },
+      TURNOVER: {
+        title: 'מחזור כספי שנתי מינימלי',
+        description: 'מחזור כספי שנתי ממוצע בתחומי המכרז החל משנת 2023 לפי אישור רואה חשבון.',
+        minAnnualTurnoverNis: 1500000,
+      },
+      LICENSE: {
+        title: 'רישיון / סיווג קבלני נדרש',
+        description: 'המציע מחזיק ברישיון או סיווג בתוקף במועד ההגשה.',
+        licenseOrClassification: 'רישיון קבלן רשום ענף 100 סיווג ג-2 ומעלה',
+      },
+      STAFF: {
+        title: 'צוות מקצועי ובעלי תפקידים',
+        description: 'העמדת מנהל פרויקט בעל ניסיון מוכח החל משנת 2021 ותעודת הסמכה מתאימה.',
+      },
+      CUSTOM: {
+        title: 'תנאי סף מקצועי נוסף',
+        description: 'יש לנסח תנאי ברור, חד-משמעי ובינארי (עובר/נכשל).',
+      },
+    };
+
+    const next: ThresholdCondition = {
+      id,
+      kind,
+      title: defaults[kind].title ?? 'תנאי סף חדש',
+      description: defaults[kind].description ?? '',
+      experienceSinceYear: defaults[kind].experienceSinceYear,
+      projectCount: defaults[kind].projectCount,
+      projectSector: defaults[kind].projectSector,
+      minAnnualTurnoverNis: defaults[kind].minAnnualTurnoverNis,
+      licenseOrClassification: defaults[kind].licenseOrClassification,
+      sec2aChecks: {
+        servesPurpose: false,
+        notOverlyStrict: false,
+        notTailored: false,
+      },
+    };
+
+    setData((prev) => ({
+      ...prev,
+      thresholds: {
+        ...prev.thresholds,
+        customConditions: [...prev.thresholds.customConditions, next],
+      },
+    }));
+  }
+
+  function updateThresholdCondition(id: string, patch: Partial<ThresholdCondition>) {
+    setData((prev) => ({
+      ...prev,
+      thresholds: {
+        ...prev.thresholds,
+        customConditions: prev.thresholds.customConditions.map((c) =>
+          c.id === id ? { ...c, ...patch } : c,
+        ),
+      },
+    }));
+  }
+
+  function removeThresholdCondition(id: string) {
+    setData((prev) => ({
+      ...prev,
+      thresholds: {
+        ...prev.thresholds,
+        customConditions: prev.thresholds.customConditions.filter((c) => c.id !== id),
+      },
+    }));
+  }
+
+  function handleAwardMethodChange(method: 'LOWEST_PRICE' | 'QUALITY_AND_PRICE') {
+    setData((prev) => {
+      if (method === 'LOWEST_PRICE') {
+        return {
+          ...prev,
+          criteria: {
+            ...prev.criteria,
+            awardMethod: method,
+            items: [
+              {
+                id: 'cr-price',
+                type: 'PRICE',
+                title: 'הצעת המחיר',
+                weight: 100,
+                measurementMethod:
+                  'הצעת המחיר הזולה ביותר תקבל 100 נקודות; יתר ההצעות ינוקדו ביחס הפוך.',
+              },
+            ],
+          },
+        };
+      }
+      const hasQuality = prev.criteria.items.some((i) => i.type === 'QUALITY');
+      return {
+        ...prev,
+        criteria: {
+          ...prev.criteria,
+          awardMethod: method,
+          items: hasQuality
+            ? prev.criteria.items
+            : [
+                {
+                  id: 'cr-price',
+                  type: 'PRICE',
+                  title: 'הצעת המחיר',
+                  weight: 60,
+                  measurementMethod: 'ניקוד יחסי לפי הנוסחה (מחיר זול / מחיר הצעה) × משקל.',
+                },
+                {
+                  id: 'cr-qual-1',
+                  type: 'QUALITY',
+                  title: 'ניסיון נוסף מעבר לתנאי הסף',
+                  weight: 20,
+                  measurementMethod:
+                    '5 נקודות לכל פרויקט רלוונטי שהושלם החל משנת 2023, עד 20 נקודות.',
+                },
+                {
+                  id: 'cr-qual-2',
+                  type: 'QUALITY',
+                  title: 'כוח אדם מקצועי ומערך בקרת איכות',
+                  weight: 20,
+                  measurementMethod:
+                    'ניקוד מדורג לפי תקן צוות (10 נק׳), זמני תגובה (5 נק׳) ותוכנית עבודה (5 נק׳).',
+                },
+              ],
+        },
+      };
+    });
+  }
+
+  function addQualityCriterion() {
+    const newItem: EvaluationCriterion = {
+      id: `cr-${Date.now().toString(36)}`,
+      type: 'QUALITY',
+      title: 'אמת מידה מקצועית נוספת',
+      weight: Math.max(0, 100 - totalCriteriaWeight),
+      measurementMethod: 'יש להגדיר סולם ניקוד כמותי ומדיד (למשל מדרגות של 0 / 5 / 10 נקודות).',
+    };
+    setData((prev) => ({
+      ...prev,
+      criteria: {
+        ...prev.criteria,
+        items: [...prev.criteria.items, newItem],
+      },
+    }));
+  }
+
+  function updateCriterion(id: string, patch: Partial<EvaluationCriterion>) {
+    setData((prev) => ({
+      ...prev,
+      criteria: {
+        ...prev.criteria,
+        items: prev.criteria.items.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      },
+    }));
+  }
+
+  function removeCriterion(id: string) {
+    setData((prev) => ({
+      ...prev,
+      criteria: {
+        ...prev.criteria,
+        items: prev.criteria.items.filter((c) => c.id !== id),
+      },
+    }));
+  }
+
+  async function handleDownload(kind: 'draft' | 'clean' | 'summary' | 'legal') {
+    setDownloading(kind);
+    try {
+      const safeNum = (data.general.tenderNumber || 'tender').replace(/[^\w\u0590-\u05ff-]+/g, '-');
+      if (kind === 'draft') {
+        const bytes = await buildTenderDocx(assembled, { highlightChanges: true });
+        downloadDocxBytes(bytes, `מכרז-${safeNum}-טיוטה-מסומנת-ליועמש.docx`);
+      } else if (kind === 'clean') {
+        const bytes = await buildTenderDocx(assembled, { highlightChanges: false });
+        downloadDocxBytes(bytes, `מכרז-${safeNum}-נוסח-נקי-לפרסום.docx`);
+      } else if (kind === 'summary') {
+        const bytes = await buildExecutiveSummaryDocx(assembled);
+        downloadDocxBytes(bytes, `תמצית-מנהלים-מכרז-${safeNum}.docx`);
+      } else {
+        const bytes = await buildLegalReviewDocx(assembled);
+        downloadDocxBytes(bytes, `דוח-בקרה-ליועמש-מכרז-${safeNum}.docx`);
+      }
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  async function handleSaveSnapshot() {
+    const note = `גרסת עבודה (שלב ${step}, ציון מוכנות ${linter.score}/100)`;
+    setSaveState('saving');
+    await onSave(tender.id, data, step, undefined, note);
+    setSaveState('saved');
+    const updatedVers = await fetchTenderVersions(tender.id);
+    setVersions(updatedVers);
+  }
+
+  async function handleUpdateStatus(status: TenderStatus) {
+    setSaveState('saving');
+    await onSave(tender.id, data, step, status, `שינוי סטטוס ל-${status}`);
+    setSaveState('saved');
+  }
+
+  const tip = STEP_LEGAL_TIPS[step];
+
+  return (
+    <div className="space-y-4">
+      {/* Top Wizard Subheader + Progress Bar */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBackToDashboard}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              לוח מכרזים
+            </button>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-extrabold text-blue-800">
+                  מכרז {data.general.tenderNumber || 'חדש'}
+                </span>
+                <span className="text-xs font-medium text-slate-500">
+                  {municipality.officialName}
+                </span>
+              </div>
+              <h1 className="mt-0.5 text-base font-black text-slate-900 sm:text-lg">
+                {data.general.title || 'מכרז חדש ללא כותרת'}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-semibold text-slate-500">
+              {saveState === 'saving'
+                ? 'שומר...'
+                : saveState === 'dirty'
+                  ? 'שינויים ממתינים לשמירה...'
+                  : 'נשמר אוטומטית ✓'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSaveSnapshot()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5" />
+              שמור גרסה
+            </button>
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold ${
+                linter.errorCount > 0
+                  ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                  : linter.warningCount > 0
+                    ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                    : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              מוכנות משפטית: {linter.score}/100
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center gap-3">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-gradient-to-l from-sky-500 to-blue-700 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <span className="text-xs font-extrabold text-blue-800">
+            שלב {step} מתוך 7 ({progressPct}%)
+          </span>
+        </div>
+      </div>
+
+      {/* Main 3-Column RTL Grid: Right Step Rail + Center Form + Left Legal Advisor Panel */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* RIGHT RAIL: 7 Steps Navigation (RTL first column) */}
+        <aside className="lg:col-span-3">
+          <div className="sticky top-20 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+            <div className="mb-2 px-2 text-xs font-extrabold text-slate-500">
+              שלבי בניית המכרז
+            </div>
+            <nav className="space-y-1">
+              {STEPS.map((s) => {
+                const isActive = s.num === step;
+                const isPast = s.num < step;
+                const counts = findingsCountForStep(s.num);
+                return (
+                  <button
+                    key={s.num}
+                    type="button"
+                    onClick={() => setStep(s.num)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right transition cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-50 text-blue-900 ring-1 ring-blue-200'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                          isActive
+                            ? 'bg-blue-700 text-white'
+                            : isPast && counts.errors === 0
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {isPast && counts.errors === 0 ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          s.num
+                        )}
+                      </span>
+                      <div>
+                        <div className="text-sm font-bold leading-tight">{s.title}</div>
+                        <div className="text-[11px] text-slate-500">{s.subtitle}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {counts.errors > 0 && (
+                        <span
+                          title={`${counts.errors} שגיאות חוסמות`}
+                          className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700"
+                        >
+                          {counts.errors}
+                        </span>
+                      )}
+                      {counts.warnings > 0 && (
+                        <span
+                          title={`${counts.warnings} אזהרות`}
+                          className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-800"
+                        >
+                          {counts.warnings}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </aside>
+
+        {/* CENTER CONTENT: Step Form */}
+        <section className="space-y-5 lg:col-span-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+            {/* STEP 1: GENERAL */}
+            {step === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900">שלב 1: פרטים כלליים והגדרת המכרז</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    הגדירו את זהות המכרז, סוג ההליך, תקופת ההתקשרות והאומדן הפנימי.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">מספר מכרז *</label>
+                    <input
+                      type="text"
+                      value={data.general.tenderNumber}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, tenderNumber: e.target.value },
+                        })
+                      }
+                      placeholder="14/2026"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">קטגוריית מכרז</label>
+                    <select
+                      value={data.general.category}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: {
+                            ...data.general,
+                            category: e.target.value as TenderCategory,
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(CATEGORY_LABELS) as TenderCategory[]).map((k) => (
+                        <option key={k} value={k}>
+                          {CATEGORY_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">שם המכרז המלא *</label>
+                    <input
+                      type="text"
+                      value={data.general.title}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, title: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">סוג הליך המכרז</label>
+                    <select
+                      value={data.general.procedureType}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: {
+                            ...data.general,
+                            procedureType: e.target.value as TenderWizardData['general']['procedureType'],
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(PROCEDURE_LABELS) as Array<keyof typeof PROCEDURE_LABELS>).map((k) => (
+                        <option key={k} value={k}>
+                          {PROCEDURE_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      תכלית ההתקשרות ותיאור קצר *
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={data.general.purposeDescription}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, purposeDescription: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      תקופת התקשרות בסיסית (חודשים)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={data.general.contractMonths}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, contractMonths: Number(e.target.value) || 12 },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">תקופות אופציה</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={data.general.optionPeriodsCount}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            general: { ...data.general, optionPeriodsCount: Number(e.target.value) || 0 },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">חודשים לאופציה</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={data.general.optionPeriodMonths}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            general: { ...data.general, optionPeriodMonths: Number(e.target.value) || 12 },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      אומדן תקציבי בש״ח (פנימי בלבד — לתמצית מנהלים)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={50000}
+                      value={data.general.estimatedBudgetNis}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, estimatedBudgetNis: Number(e.target.value) || 0 },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      דמי רכישת מסמכים בש״ח (0 = חינם באתר)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={50}
+                      value={data.general.documentPurchaseFeeNis}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, documentPurchaseFeeNis: Number(e.target.value) || 0 },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-semibold text-slate-700 sm:col-span-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={data.general.allowJointVenture}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          general: { ...data.general, allowJointVenture: e.target.checked },
+                        })
+                      }
+                      className="h-4 w-4 rounded accent-blue-700"
+                    />
+                    <span>
+                      התר הגשת הצעה על ידי מיזם משותף (Joint Venture) — ברירת המחדל בסגנון העירוני היא ישות משפטית אחת בלבד
+                    </span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: THRESHOLD CONDITIONS */}
+            {step === 2 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900">שלב 2: תנאים מוקדמים להשתתפות (תנאי סף)</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    תנאי הסף הם בינאריים (עובר/נכשל). הקפידו על שנות ניסיון מפורשות ועמידה במבחני סעיף 2א.
+                  </p>
+                </div>
+
+                {/* Mandatory Statutory Toggles */}
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-extrabold text-slate-700">תנאי סף מנהליים וסטטוטוריים</div>
+                  {[
+                    {
+                      key: 'requireIsraeliEntity' as const,
+                      label: 'כשירות משפטית — יחיד אזרח ישראל או תאגיד רשום כדין בישראל',
+                    },
+                    {
+                      key: 'requirePublicBodiesLaw' as const,
+                      label: 'אישורים תקפים לפי חוק עסקאות גופים ציבוריים (ניהול ספרים, ניכוי מס, שכר מינימום ועובדים זרים)',
+                    },
+                    {
+                      key: 'requireDisabilityRepresentation' as const,
+                      label: 'עמידה בחובת ייצוג הולם לאנשים עם מוגבלות (סעיף 2ב1 לחוק)',
+                    },
+                  ].map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-start gap-2.5 text-xs font-medium text-slate-800 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={data.thresholds[item.key]}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            thresholds: { ...data.thresholds, [item.key]: e.target.checked },
+                          })
+                        }
+                        className="mt-0.5 h-4 w-4 rounded accent-blue-700"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                {/* Custom Professional / Financial Conditions */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      תנאי סף מקצועיים ופיננסיים ({data.thresholds.customConditions.length})
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { kind: 'EXPERIENCE', label: '+ ניסיון' },
+                          { kind: 'TURNOVER', label: '+ מחזור כספי' },
+                          { kind: 'LICENSE', label: '+ רישוי/סיווג' },
+                          { kind: 'CUSTOM', label: '+ תנאי מותאם' },
+                        ] as const
+                      ).map((btn) => (
+                        <button
+                          key={btn.kind}
+                          type="button"
+                          onClick={() => addThresholdCondition(btn.kind)}
+                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {data.thresholds.customConditions.map((cond, idx) => (
+                    <div
+                      key={cond.id}
+                      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">
+                          תנאי סף #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeThresholdCondition(cond.id)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          הסר
+                        </button>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-xs font-bold text-slate-700">כותרת התנאי</label>
+                          <input
+                            type="text"
+                            value={cond.title}
+                            onChange={(e) => updateThresholdCondition(cond.id, { title: e.target.value })}
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                          />
+                        </div>
+
+                        {cond.kind === 'EXPERIENCE' && (
+                          <>
+                            <div>
+                              <label className="mb-1 block text-xs font-bold text-slate-700">
+                                החל משנת (תאריך מפורש — הלכת אלישרא) *
+                              </label>
+                              <input
+                                type="number"
+                                min={2005}
+                                max={2026}
+                                value={cond.experienceSinceYear ?? 2023}
+                                onChange={(e) =>
+                                  updateThresholdCondition(cond.id, {
+                                    experienceSinceYear: Number(e.target.value) || 2023,
+                                  })
+                                }
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-xs font-bold text-slate-700">
+                                מספר פרויקטים מינימלי
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={50}
+                                value={cond.projectCount ?? 2}
+                                onChange={(e) =>
+                                  updateThresholdCondition(cond.id, {
+                                    projectCount: Number(e.target.value) || 1,
+                                  })
+                                }
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-xs font-bold text-slate-700">
+                                תחום מדויק ומוגדר (לא "פרויקט דומה")
+                              </label>
+                              <input
+                                type="text"
+                                value={cond.projectSector ?? ''}
+                                onChange={(e) =>
+                                  updateThresholdCondition(cond.id, { projectSector: e.target.value })
+                                }
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                              />
+                            </div>
+                          </>
+                        )}
+
+                        {cond.kind === 'TURNOVER' && (
+                          <div className="sm:col-span-2">
+                            <label className="mb-1 block text-xs font-bold text-slate-700">
+                              מחזור כספי שנתי מינימלי (ש״ח ללא מע״מ)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step={100000}
+                              value={cond.minAnnualTurnoverNis ?? 0}
+                              onChange={(e) =>
+                                updateThresholdCondition(cond.id, {
+                                  minAnnualTurnoverNis: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                            />
+                          </div>
+                        )}
+
+                        {cond.kind === 'LICENSE' && (
+                          <div className="sm:col-span-2">
+                            <label className="mb-1 block text-xs font-bold text-slate-700">
+                              פירוט רישיון / סיווג קבלני מדויק
+                            </label>
+                            <input
+                              type="text"
+                              value={cond.licenseOrClassification ?? ''}
+                              onChange={(e) =>
+                                updateThresholdCondition(cond.id, {
+                                  licenseOrClassification: e.target.value,
+                                })
+                              }
+                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                            />
+                          </div>
+                        )}
+
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            ניסוח מפורט להוכחת התנאי
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={cond.description}
+                            onChange={(e) =>
+                              updateThresholdCondition(cond.id, { description: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Sec 2A 3-test checklist */}
+                      <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3">
+                        <div className="mb-1.5 text-[11px] font-extrabold text-amber-900">
+                          בקרת חוקיות תנאי סף (סעיף 2א לחוק):
+                        </div>
+                        <div className="grid gap-1.5 sm:grid-cols-3 text-xs text-amber-950">
+                          {[
+                            { k: 'servesPurpose' as const, label: 'משרת את תכלית ההתקשרות' },
+                            { k: 'notOverlyStrict' as const, label: 'אינו מחמיר יתר על המידה' },
+                            { k: 'notTailored' as const, label: 'אינו "תפור" למציע מסוים' },
+                          ].map((chk) => (
+                            <label key={chk.k} className="flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={cond.sec2aChecks[chk.k]}
+                                onChange={(e) =>
+                                  updateThresholdCondition(cond.id, {
+                                    sec2aChecks: {
+                                      ...cond.sec2aChecks,
+                                      [chk.k]: e.target.checked,
+                                    },
+                                  })
+                                }
+                                className="h-3.5 w-3.5 accent-amber-700"
+                              />
+                              <span>{chk.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: EVALUATION CRITERIA */}
+            {step === 3 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900">שלב 3: אמות המידה להכרעה במכרז</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    הגדירו את שיטת השקלול והקפידו שסכום המשקלות יהיה 100% בדיוק עם מדדים כמותיים.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { id: 'QUALITY_AND_PRICE' as const, label: 'איכות + מחיר (משוקלל)' },
+                    { id: 'LOWEST_PRICE' as const, label: 'מחיר בלבד (100%)' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleAwardMethodChange(m.id)}
+                      className={`rounded-xl border p-3.5 text-sm font-bold transition cursor-pointer ${
+                        data.criteria.awardMethod === m.id
+                          ? 'border-blue-600 bg-blue-50 text-blue-900 ring-2 ring-blue-100'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {data.criteria.awardMethod === 'QUALITY_AND_PRICE' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      ציון איכות מזערי למעבר לשלב המחיר (סף איכות, מתוך 100)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={data.criteria.minQualityScore}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          criteria: { ...data.criteria, minQualityScore: Number(e.target.value) || 0 },
+                        })
+                      }
+                      className="w-40 rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+                )}
+
+                {/* Live 100% Weight Meter */}
+                <div
+                  className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-extrabold ${
+                    totalCriteriaWeight === 100
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  <span>סה״כ משקלות אמות המידה: {totalCriteriaWeight}%</span>
+                  <span>
+                    {totalCriteriaWeight === 100
+                      ? 'תקין (100%) ✓'
+                      : `יש ${totalCriteriaWeight < 100 ? 'להוסיף' : 'להפחית'} ${Math.abs(100 - totalCriteriaWeight)}%`}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {data.criteria.items.map((cr, idx) => (
+                    <div
+                      key={cr.id}
+                      className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
+                            cr.type === 'PRICE'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-blue-100 text-blue-800'
+                          }`}
+                        >
+                          #{idx + 1} — {cr.type === 'PRICE' ? 'מחיר' : 'איכות'}
+                        </span>
+                        {cr.type === 'QUALITY' && (
+                          <button
+                            type="button"
+                            onClick={() => removeCriterion(cr.id)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            הסר
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-12">
+                        <div className="sm:col-span-9">
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            שם אמת המידה
+                          </label>
+                          <input
+                            type="text"
+                            value={cr.title}
+                            onChange={(e) => updateCriterion(cr.id, { title: e.target.value })}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-xs font-bold text-slate-700">משקל (%)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={cr.weight}
+                            onChange={(e) =>
+                              updateCriterion(cr.id, { weight: Number(e.target.value) || 0 })
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <div className="sm:col-span-12">
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            אופן המדידה וסולם הניקוד (מדיד וכמותי)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={cr.measurementMethod}
+                            onChange={(e) =>
+                              updateCriterion(cr.id, { measurementMethod: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  {data.criteria.awardMethod === 'QUALITY_AND_PRICE' && (
+                    <button
+                      type="button"
+                      onClick={addQualityCriterion}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-blue-50/50 px-4 py-2.5 text-xs font-bold text-blue-800 hover:bg-blue-50 cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      הוספת אמת מידה לאיכות
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: PRICING & BID GUARANTEE */}
+            {step === 4 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900">שלב 4: הצעת המחיר וערבות הצעה</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    תשובות שלב זה בונות אוטומטית את נספח א׳ (טופס ההצעה) ואת נספח ג׳ (כתב ערבות הצעה).
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">מבנה התמחור בטופס ההצעה</label>
+                    <select
+                      value={data.pricing.pricingModel}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          pricing: {
+                            ...data.pricing,
+                            pricingModel: e.target.value as TenderWizardData['pricing']['pricingModel'],
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(PRICING_MODEL_LABELS) as Array<keyof typeof PRICING_MODEL_LABELS>).map(
+                        (k) => (
+                          <option key={k} value={k}>
+                            {PRICING_MODEL_LABELS[k]}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-semibold text-slate-800 sm:col-span-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={data.pricing.vatIncluded}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          pricing: { ...data.pricing, vatIncluded: e.target.checked },
+                        })
+                      }
+                      className="h-4 w-4 accent-blue-700"
+                    />
+                    <span>סכום ההצעה יוגש כולל מע״מ (כאשר כבוי — ההצעה תוגש ללא מע״מ)</span>
+                  </label>
+
+                  <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:col-span-2">
+                    <label className="flex items-center gap-2.5 text-sm font-bold text-slate-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={data.pricing.bidGuaranteeRequired}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            pricing: { ...data.pricing, bidGuaranteeRequired: e.target.checked },
+                          })
+                        }
+                        className="h-4 w-4 accent-blue-700"
+                      />
+                      <span>דרישת ערבות הצעה בנקאית אוטונומית (מדליק את נספח ג׳)</span>
+                    </label>
+
+                    {data.pricing.bidGuaranteeRequired && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            סכום ערבות הצעה (ש״ח) *
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step={5000}
+                            value={data.pricing.bidGuaranteeAmountNis}
+                            onChange={(e) =>
+                              setData({
+                                ...data,
+                                pricing: {
+                                  ...data.pricing,
+                                  bidGuaranteeAmountNis: Number(e.target.value) || 0,
+                                },
+                              })
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                          />
+                          {data.general.estimatedBudgetNis > 0 && (
+                            <div className="mt-1 text-[11px] text-slate-500">
+                              שיעור מהאומדן:{' '}
+                              <strong>
+                                {((data.pricing.bidGuaranteeAmountNis / data.general.estimatedBudgetNis) * 100).toFixed(1)}%
+                              </strong>{' '}
+                              (מקובל 2%–5%)
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                            תוקף ערבות ההצעה לפחות עד *
+                          </label>
+                          <input
+                            type="date"
+                            value={data.pricing.bidGuaranteeValidUntil}
+                            onChange={(e) =>
+                              setData({
+                                ...data,
+                                pricing: { ...data.pricing, bidGuaranteeValidUntil: e.target.value },
+                              })
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      הערות תמחור מחייבות בטופס ההצעה
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={data.pricing.pricingNotes}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          pricing: { ...data.pricing, pricingNotes: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5: TENDER MANAGEMENT */}
+            {step === 5 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900">שלב 5: ניהול המכרז וכללי המשחק</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    לוחות זמנים, סיור מציעים, שאלות הבהרה, אופן הגשה וסמכויות ועדת המכרזים.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">מועד פרסום המכרז</label>
+                    <input
+                      type="date"
+                      value={data.management.publishDate}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          management: { ...data.management, publishDate: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">סיור מציעים / קבלנים</label>
+                    <select
+                      value={data.management.siteVisitMode}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          management: {
+                            ...data.management,
+                            siteVisitMode: e.target.value as TenderWizardData['management']['siteVisitMode'],
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      <option value="NONE">ללא סיור מציעים</option>
+                      <option value="OPTIONAL">סיור רשות (מומלץ להשתתף)</option>
+                      <option value="MANDATORY">סיור חובה (תנאי סף להשתתפות)</option>
+                    </select>
+                  </div>
+
+                  {data.management.siteVisitMode !== 'NONE' && (
+                    <>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-slate-700">מועד סיור מציעים</label>
+                        <input
+                          type="date"
+                          value={data.management.siteVisitDate}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              management: { ...data.management, siteVisitDate: e.target.value },
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-slate-700">מיקום מפגש הסיור</label>
+                        <input
+                          type="text"
+                          value={data.management.siteVisitLocation}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              management: { ...data.management, siteVisitLocation: e.target.value },
+                            })
+                          }
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      מועד אחרון לשאלות הבהרה
+                    </label>
+                    <input
+                      type="date"
+                      value={data.management.clarificationsDeadline}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          management: { ...data.management, clarificationsDeadline: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                        מועד אחרון להגשה *
+                      </label>
+                      <input
+                        type="date"
+                        value={data.management.submissionDeadline}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            management: { ...data.management, submissionDeadline: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">שעה</label>
+                      <input
+                        type="time"
+                        value={data.management.submissionTime}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            management: { ...data.management, submissionTime: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-300 px-2.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">אופן הגשת ההצעות</label>
+                    <select
+                      value={data.management.submissionChannel}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          management: {
+                            ...data.management,
+                            submissionChannel: e.target.value as TenderWizardData['management']['submissionChannel'],
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      <option value="PHYSICAL_BOX">
+                        תיבת מכרזים פיזית ({municipality.tenderBoxLocation})
+                      </option>
+                      <option value="DIGITAL">הגשה דיגיטלית בפורטל הרשות</option>
+                      <option value="HYBRID">הגשה היברידית (דיגיטלי + ערבות מקורית בתיבה)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="text-xs font-extrabold text-slate-700">סמכויות ועדת המכרזים וכללי הבהרה</div>
+                    {[
+                      {
+                        key: 'clarificationsProtocolMandatory' as const,
+                        label: 'חובה על המציע לחתום ולצרף את פרוטוקול שאלות ההבהרה להצעתו',
+                      },
+                      {
+                        key: 'allowNegotiation' as const,
+                        label: 'שמירת זכות לניהול מו״מ / התמחרות נוספת בכפוף לתקנות העיריות',
+                      },
+                      {
+                        key: 'allowSplitAward' as const,
+                        label: 'שמירת זכות לפיצול הזכייה בין יותר ממציע אחד',
+                      },
+                    ].map((opt) => (
+                      <label key={opt.key} className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={data.management[opt.key]}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              management: { ...data.management, [opt.key]: e.target.checked },
+                            })
+                          }
+                          className="h-4 w-4 accent-blue-700"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 6: CONTRACT & APPENDICES */}
+            {step === 6 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900">שלב 6: ההסכם, המפרט ונספחי החוזה</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    תנאי ההתקשרות מול הזוכה (חלק ג׳) — מופרד בצורה נקייה מתנאי התחרות.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      תנאי תשלום (שוטף + ימים)
+                    </label>
+                    <input
+                      type="number"
+                      min={15}
+                      max={90}
+                      value={data.contract.paymentTermsDays}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: { ...data.contract, paymentTermsDays: Number(e.target.value) || 45 },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">מנגנון הצמדה למדד</label>
+                    <select
+                      value={data.contract.indexationType}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: {
+                            ...data.contract,
+                            indexationType: e.target.value as TenderWizardData['contract']['indexationType'],
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(INDEXATION_LABELS) as Array<keyof typeof INDEXATION_LABELS>).map(
+                        (k) => (
+                          <option key={k} value={k}>
+                            {INDEXATION_LABELS[k]}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      ערבות ביצוע (% מהיקף ההסכם)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={data.contract.performanceGuaranteePercent}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: {
+                            ...data.contract,
+                            performanceGuaranteePercent: Number(e.target.value) || 5,
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      פיצוי מוסכם יומי על איחור (ש״ח)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={250}
+                      value={data.contract.liquidatedDamagesDailyNis}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: {
+                            ...data.contract,
+                            liquidatedDamagesDailyNis: Number(e.target.value) || 0,
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      מפרט טכני / מפרט שירותים (נספח 1 לחוזה) *
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={data.contract.technicalSpecSummary}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: { ...data.contract, technicalSpecSummary: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      תוצרים ואבני דרך מחייבים
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={data.contract.deliverablesList}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: { ...data.contract, deliverablesList: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      מסלול נספח ביטוחים (נספח 2 לחוזה)
+                    </label>
+                    <select
+                      value={data.contract.insuranceTier}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          contract: {
+                            ...data.contract,
+                            insuranceTier: e.target.value as TenderWizardData['contract']['insuranceTier'],
+                          },
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(INSURANCE_TIER_LABELS) as Array<keyof typeof INSURANCE_TIER_LABELS>).map(
+                        (k) => (
+                          <option key={k} value={k}>
+                            {INSURANCE_TIER_LABELS[k]}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+
+                  {/* Confidentiality & Privacy */}
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="text-xs font-extrabold text-slate-700">סודיות, הגנת פרטיות ואבטחת מידע</div>
+                    <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={data.contract.includeConfidentiality}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            contract: { ...data.contract, includeConfidentiality: e.target.checked },
+                          })
+                        }
+                        className="h-4 w-4 accent-blue-700"
+                      />
+                      <span>צירוף נספח שמירת סודיות לחוזה</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={data.contract.involvesPersonalData}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            contract: {
+                              ...data.contract,
+                              involvesPersonalData: e.target.checked,
+                              includePrivacyAndInfoSec: e.target.checked
+                                ? true
+                                : data.contract.includePrivacyAndInfoSec,
+                            },
+                          })
+                        }
+                        className="h-4 w-4 accent-blue-700"
+                      />
+                      <span>הספק ייחשף למידע אישי של תושבים או למערכות מידע של הרשות</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 text-xs font-bold text-blue-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={data.contract.includePrivacyAndInfoSec}
+                        onChange={(e) =>
+                          setData({
+                            ...data,
+                            contract: {
+                              ...data.contract,
+                              includePrivacyAndInfoSec: e.target.checked,
+                            },
+                          })
+                        }
+                        className="h-4 w-4 accent-blue-700"
+                      />
+                      <span>צירוף נספח הגנת פרטיות (תיקון 13) ואבטחת מידע לחוזה</span>
+                    </label>
+                  </div>
+
+                  {/* Declarations */}
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+                    <div className="text-xs font-extrabold text-slate-700">תצהירים נלווים בנספח ב׳</div>
+                    {[
+                      { k: 'noConflictOfInterest' as const, label: 'תצהיר היעדר ניגוד עניינים' },
+                      { k: 'noCriminalRecord' as const, label: 'תצהיר היעדר עבר פלילי ועבירות קלון' },
+                      { k: 'equalRightsDisabilities' as const, label: 'תצהיר ייצוג הולם לאנשים עם מוגבלות' },
+                      { k: 'foreignWorkersAndMinWage' as const, label: 'תצהיר חוק עובדים זרים ושכר מינימום' },
+                    ].map((d) => (
+                      <label key={d.k} className="flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={data.contract.declarations[d.k]}
+                          onChange={(e) =>
+                            setData({
+                              ...data,
+                              contract: {
+                                ...data.contract,
+                                declarations: {
+                                  ...data.contract.declarations,
+                                  [d.k]: e.target.checked,
+                                },
+                              },
+                            })
+                          }
+                          className="h-4 w-4 accent-blue-700"
+                        />
+                        <span>{d.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 7: LEGAL QA, PREVIEW & DOWNLOAD */}
+            {step === 7 && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-black text-slate-900">
+                      שלב 7: בקרה משפטית, תצוגה מקדימה והורדת קבצי Word
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      המסמך מורכב מ-{assembled.totalClauseCount} סעיפים ({assembled.dynamicClauseCount}{' '}
+                      סעיפים דינמיים שיסומנו בצהוב ליועמ״ש).
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleUpdateStatus('LEGAL_REVIEW')}
+                      className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                    >
+                      העבר לבדיקת יועמ״ש
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!linter.canExportFinal}
+                      onClick={() => void handleUpdateStatus('READY')}
+                      className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                    >
+                      סמן כמוכן לפרסום
+                    </button>
+                  </div>
+                </div>
+
+                {/* Prepared By Inputs */}
+                <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      הוכן על ידי (לתמצית המנהלים)
+                    </label>
+                    <input
+                      type="text"
+                      value={data.review.preparedByName}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          review: { ...data.review, preparedByName: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">תפקיד</label>
+                    <input
+                      type="text"
+                      value={data.review.preparedByRole}
+                      onChange={(e) =>
+                        setData({
+                          ...data,
+                          review: { ...data.review, preparedByRole: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+
+                {/* Full Legal Linter Results */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      תוצאות בקרת איכות משפטית ({linter.findings.length} ממצאים)
+                    </h3>
+                    <span className="text-xs font-bold text-slate-500">ציון: {linter.score}/100</span>
+                  </div>
+
+                  {linter.findings.length === 0 ? (
+                    <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900">
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                      מצוין! המכרז עבר בהצלחה את כל 14 כללי הבקרה הדטרמיניסטיים ללא שגיאות או אזהרות.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {linter.findings.map((f) => (
+                        <div
+                          key={f.id}
+                          className={`rounded-xl border p-3.5 text-xs ${
+                            f.severity === 'ERROR'
+                              ? 'border-rose-200 bg-rose-50/90 text-rose-950'
+                              : 'border-amber-200 bg-amber-50/90 text-amber-950'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-extrabold">
+                              {f.severity === 'ERROR' ? (
+                                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                              ) : (
+                                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                              )}
+                              <span>{f.title}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setStep(f.step)}
+                              className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                            >
+                              תקן בשלב {f.step}
+                            </button>
+                          </div>
+                          <p className="mt-1 leading-relaxed">{f.detail}</p>
+                          <p className="mt-1 font-semibold">המלצה: {f.suggestion}</p>
+                          <div className="mt-1 text-[10px] opacity-75">בסיס: {f.legalBasis}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Download Action Grid */}
+                <div className="space-y-3 rounded-2xl border border-blue-200 bg-gradient-to-l from-blue-50 to-sky-50/60 p-4">
+                  <div className="flex items-center gap-2 text-sm font-black text-slate-900">
+                    <Download className="h-4 w-4 text-blue-700" />
+                    הורדת חבילת מסמכי Word נגישים (.docx)
+                  </div>
+
+                  {!linter.canExportFinal && (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
+                      יש {linter.errorCount} שגיאות חוסמות — ניתן להוריד טיוטה לעבודה, אך יש לתקן אותן לפני הורדת העותק הנקי לפרסום.
+                    </div>
+                  )}
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={downloading !== null}
+                      onClick={() => void handleDownload('draft')}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Highlighter className="h-4 w-4 text-yellow-300" />
+                      {downloading === 'draft'
+                        ? 'מפיק קובץ Word...'
+                        : 'חוברת מכרז + חוזה (טיוטה מסומנת בצהוב)'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={downloading !== null || !linter.canExportFinal}
+                      onClick={() => void handleDownload('clean')}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                    >
+                      <FileCheck2 className="h-4 w-4 text-emerald-400" />
+                      {downloading === 'clean'
+                        ? 'מפיק קובץ Word...'
+                        : 'עותק נקי לפרסום (ללא סימון צהוב)'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={downloading !== null}
+                      onClick={() => void handleDownload('summary')}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-4 w-4 text-blue-700" />
+                      {downloading === 'summary' ? 'מפיק...' : 'הורדת תמצית מנהלים (.docx)'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={downloading !== null}
+                      onClick={() => void handleDownload('legal')}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Scale className="h-4 w-4 text-blue-700" />
+                      {downloading === 'legal' ? 'מפיק...' : 'הורדת דוח בקרה ליועמ״ש (.docx)'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Preview Tabs */}
+                <div className="rounded-2xl border border-slate-200 bg-white">
+                  <div className="flex border-b border-slate-200 px-3 pt-2 text-xs font-bold">
+                    {[
+                      { id: 'summary' as const, label: 'תמצית מנהלים', icon: FileSpreadsheet },
+                      { id: 'document' as const, label: 'תצוגת המסמך (סימון צהוב)', icon: Eye },
+                      { id: 'versions' as const, label: `גרסאות (${versions.length})`, icon: History },
+                    ].map((tab) => {
+                      const Icon = tab.icon;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setPreviewTab(tab.id)}
+                          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 transition cursor-pointer ${
+                            previewTab === tab.id
+                              ? 'border-blue-700 text-blue-800'
+                              : 'border-transparent text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="max-h-[460px] overflow-y-auto p-4 text-xs leading-relaxed">
+                    {previewTab === 'summary' && (
+                      <div className="space-y-4">
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div className="rounded-lg bg-slate-50 p-2.5">
+                            <span className="text-slate-500">רשות: </span>
+                            <strong>{assembled.executiveSummary.municipalityName}</strong>
+                          </div>
+                          <div className="rounded-lg bg-slate-50 p-2.5">
+                            <span className="text-slate-500">אומדן פנימי: </span>
+                            <strong>{assembled.executiveSummary.estimatedBudgetFormatted}</strong>
+                          </div>
+                          <div className="rounded-lg bg-slate-50 p-2.5">
+                            <span className="text-slate-500">תקופה: </span>
+                            <strong>{assembled.executiveSummary.contractPeriodLabel}</strong>
+                          </div>
+                          <div className="rounded-lg bg-slate-50 p-2.5">
+                            <span className="text-slate-500">הליך: </span>
+                            <strong>{assembled.executiveSummary.procedureLabel}</strong>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-1 font-extrabold text-slate-800">לוחות זמנים:</div>
+                          <ul className="space-y-1 text-slate-700">
+                            {assembled.executiveSummary.keyDates.map((d) => (
+                              <li key={d.label}>
+                                • <strong>{d.label}:</strong> {d.value}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div>
+                          <div className="mb-1 font-extrabold text-slate-800">תנאי סף מרכזיים:</div>
+                          <ul className="space-y-1 text-slate-700">
+                            {assembled.executiveSummary.thresholdConditionsSummary.map((line, i) => (
+                              <li key={i}>
+                                {i + 1}. {line}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div>
+                          <div className="mb-1 font-extrabold text-slate-800">ערבויות וביטוחים:</div>
+                          <ul className="space-y-1 text-slate-700">
+                            {assembled.executiveSummary.guaranteesSummary.map((g, i) => (
+                              <li key={i}>• {g}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    )}
+
+                    {previewTab === 'document' && (
+                      <div className="space-y-5">
+                        {assembled.sections.map((sec) => (
+                          <div key={sec.id} className="space-y-2 border-b border-slate-100 pb-4 last:border-0">
+                            <div className="text-[11px] font-bold text-blue-700">{sec.partTitle}</div>
+                            <h4 className="text-sm font-black text-slate-900">
+                              {sec.number}. {sec.title}
+                            </h4>
+                            {sec.clauses.map((cl) => (
+                              <div key={cl.id} className="space-y-1">
+                                {cl.title && (
+                                  <div className="font-bold text-slate-800">
+                                    {cl.number} {cl.title}
+                                  </div>
+                                )}
+                                <p className="text-slate-700">
+                                  {cl.segments.map((seg, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={`${seg.highlight ? 'highlight-yellow' : ''} ${
+                                        seg.bold ? 'font-bold' : ''
+                                      }`}
+                                    >
+                                      {seg.text}
+                                    </span>
+                                  ))}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {previewTab === 'versions' && (
+                      <div className="space-y-2">
+                        {versions.length === 0 ? (
+                          <p className="text-slate-500">
+                            עדיין לא נשמרו גרסאות יזומות. לחצו על "שמור גרסה" למעלה כדי לתעד נקודת שמירה.
+                          </p>
+                        ) : (
+                          versions.map((v) => (
+                            <div
+                              key={v.id}
+                              className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5"
+                            >
+                              <div>
+                                <div className="font-bold text-slate-900">
+                                  גרסה #{v.versionNumber} — {v.note}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {new Date(v.createdAt).toLocaleString('he-IL')}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setData(v.snapshot)}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                שחזר גרסה
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Wizard Bottom Navigation */}
+            <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                disabled={step === 1}
+                onClick={() => setStep((s) => Math.max(1, s - 1))}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+              >
+                <ArrowRight className="h-4 w-4" />
+                חזרה
+              </button>
+
+              {step < 7 ? (
+                <button
+                  type="button"
+                  onClick={() => setStep((s) => Math.min(7, s + 1))}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-800 cursor-pointer"
+                >
+                  הבא: {STEPS[step].title}
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleDownload('draft')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 cursor-pointer"
+                >
+                  <Download className="h-4 w-4" />
+                  הורדת חוברת Word
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* LEFT RAIL: Contextual Legal Tips + Live Step Linter */}
+        <aside className="space-y-4 lg:col-span-3">
+          <div className="sticky top-20 space-y-4">
+            {/* Step Legal Tips */}
+            <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-xs leading-relaxed text-blue-950">
+              <div className="mb-2 flex items-center gap-1.5 font-extrabold text-blue-900">
+                <Info className="h-4 w-4 shrink-0 text-blue-700" />
+                {tip.heading}
+              </div>
+              <ul className="space-y-2">
+                {tip.bullets.map((b, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600" />
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Live Step Linter Alerts */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="mb-2.5 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-900">
+                  בקרה חיה לשלב {step}
+                </span>
+                <span className="text-[11px] font-bold text-slate-500">
+                  {currentStepFindings.length === 0 ? 'נקי ✓' : `${currentStepFindings.length} הערות`}
+                </span>
+              </div>
+
+              {currentStepFindings.length === 0 ? (
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  לא נמצאו בעיות ניסוח או סתירות בשלב זה.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {currentStepFindings.map((f) => (
+                    <div
+                      key={f.id}
+                      className={`rounded-xl border p-3 text-xs ${
+                        f.severity === 'ERROR'
+                          ? 'border-rose-200 bg-rose-50 text-rose-900'
+                          : 'border-amber-200 bg-amber-50 text-amber-900'
+                      }`}
+                    >
+                      <div className="font-extrabold">{f.title}</div>
+                      <p className="mt-1 text-[11px] leading-relaxed">{f.suggestion}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

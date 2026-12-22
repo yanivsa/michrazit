@@ -1,0 +1,14 @@
+name = "michrazit"
+main = "worker/index.ts"
+compatibility_date = "2026-04-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "michrazit-db"
+database_id = "f3ebe3af-3c23-4b23-9e0d-eadc3fec5904"

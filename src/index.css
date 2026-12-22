@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-family: 'Heebo', 'Assistant', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    direction: rtl;
+    text-align: right;
+  }
+}
+
+.highlight-yellow {
+  background-color: #fef08a;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: #0f172a;
+}
+
+.wizard-rail-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.wizard-rail-scroll::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 999px;
+}
